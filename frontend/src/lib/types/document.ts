@@ -65,7 +65,13 @@ export interface DocumentItem {
   duration_ms: number | null;
   stage_timings: Record<string, number>;
   duplicate: boolean;
-  parsing_engine?: "docling" | "pymupdf4llm" | "engineering_cad" | string | null;
+  parsing_engine?:
+    | "docling"
+    | "pdfium_fast"
+    | "pymupdf4llm"
+    | "engineering_cad"
+    | string
+    | null;
   engine_fallback_reason?: string | null;
   primary_domain_id?: string | null;
   primary_subdomain_id?: string | null;
@@ -78,6 +84,9 @@ export interface DocumentItem {
   updated_at: string;
   documents?: DocumentItem[] | null;
 }
+
+export const isFastCpuEngine = (engine?: string | null): boolean =>
+  engine === "pdfium_fast" || engine === "pymupdf4llm";
 
 export type DocumentResponse = DocumentItem;
 

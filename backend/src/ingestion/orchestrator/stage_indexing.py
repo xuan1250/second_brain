@@ -106,6 +106,11 @@ async def run_complete_approved_ingestion(
             if cached is None:
                 raw_path = orchestrator.raw_dir / f"{sha}.{ext}"
                 parse_task_fn = getattr(worker_mod, "_worker_parse_task")
+                effective_prefer = getattr(
+                    orchestrator,
+                    "prefer_fast_path",
+                    getattr(orchestrator, "prefer_pymupdf4llm", None),
+                )
                 cached, p_ms = await asyncio.to_thread(
                     parse_task_fn,
                     str(raw_path),
@@ -113,7 +118,7 @@ async def run_complete_approved_ingestion(
                     sha,
                     orig_filename,
                     False,
-                    orchestrator.prefer_pymupdf4llm,
+                    effective_prefer,
                     orchestrator.excel_window_rows,
                     orchestrator.max_upload_size_mb,
                     orchestrator.device,
@@ -288,10 +293,14 @@ async def run_process_document(
     raw_path: Path | None = None,
     *,
     force_reparse: bool = False,
+    prefer_fast_path: bool | None = None,
     prefer_pymupdf4llm: bool | None = None,
     approval_mode: str = "auto_all",
 ) -> Document:
     """Backward-compatible wrapper executing parsing, classification, and auto-completing indexing when auto-approved."""
+    effective_prefer = (
+        prefer_fast_path if prefer_fast_path is not None else prefer_pymupdf4llm
+    )
     orchestrator._acquire_worker_slot()
     try:
         doc, auto_approved = await orchestrator.process_to_classification(
@@ -299,7 +308,7 @@ async def run_process_document(
             job_id=job_id,
             raw_path=raw_path,
             force_reparse=force_reparse,
-            prefer_pymupdf4llm=prefer_pymupdf4llm,
+            prefer_fast_path=effective_prefer,
             approval_mode=approval_mode,
         )
         if auto_approved:

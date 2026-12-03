@@ -5,6 +5,8 @@ import os
 from collections.abc import Sequence
 
 HIGH_FIDELITY_ENGINES: frozenset[str] = frozenset({"docling", "engineering_cad"})
+FAST_CPU_ENGINE: str = "pdfium_fast"
+FAST_CPU_ENGINES: frozenset[str] = frozenset({"pdfium_fast", "pymupdf4llm"})
 
 SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({".pdf", ".docx", ".pptx", ".xlsx"})
 
@@ -35,20 +37,24 @@ DEFAULT_SUBDOMAIN: str = "general.general"
 DEFAULT_EPISTEMIC: str = "general"
 
 
-def resolve_prefer_pymupdf4llm(prefer_pymupdf4llm: bool | None) -> bool | None:
-    """Resolve explicit fast-path override or fall back to PREFER_PYMUPDF4LLM env var."""
-    if prefer_pymupdf4llm is not None:
-        return prefer_pymupdf4llm
-    env_val = os.environ.get("PREFER_PYMUPDF4LLM")
-    if env_val is not None and env_val.strip():
-        return env_val.lower() in ("1", "true", "yes")
+def resolve_prefer_fast_path(prefer_fast_path: bool | None = None) -> bool | None:
+    """Resolve explicit fast-path override or fall back to PREFER_FAST_PDF / PREFER_PYMUPDF4LLM env vars."""
+    if prefer_fast_path is not None:
+        return prefer_fast_path
+    for env_name in ("PREFER_FAST_PDF", "PREFER_PYMUPDF4LLM"):
+        env_val = os.environ.get(env_name)
+        if env_val is not None and env_val.strip():
+            return env_val.strip().lower() in ("1", "true", "yes")
     return None
+
+
+resolve_prefer_pymupdf4llm = resolve_prefer_fast_path
 
 
 def is_cache_engine_mismatch(cached_engine: str | None, prefer_fallback: bool | None) -> bool:
     """Return True if a cached checkpoint's parsing engine contradicts the requested mode."""
     return (
-        (prefer_fallback is True and cached_engine != "pymupdf4llm")
+        (prefer_fallback is True and cached_engine not in FAST_CPU_ENGINES)
         or (prefer_fallback is False and cached_engine not in HIGH_FIDELITY_ENGINES)
     )
 

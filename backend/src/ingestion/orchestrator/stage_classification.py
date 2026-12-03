@@ -30,6 +30,7 @@ async def run_process_to_classification(
     raw_path: Path | None = None,
     *,
     force_reparse: bool = False,
+    prefer_fast_path: bool | None = None,
     prefer_pymupdf4llm: bool | None = None,
     approval_mode: str = "auto_all",
 ) -> tuple[Document, bool]:
@@ -78,16 +79,24 @@ async def run_process_to_classification(
                 parsed_path = orchestrator.data_dir / "parsed" / f"{sha}.json"
                 markdown_path = orchestrator.data_dir / "markdown" / f"{sha}.md"
 
+                explicit_prefer = (
+                    prefer_fast_path if prefer_fast_path is not None else prefer_pymupdf4llm
+                )
+                effective_prefer = (
+                    getattr(
+                        orchestrator,
+                        "prefer_fast_path",
+                        getattr(orchestrator, "prefer_pymupdf4llm", None),
+                    )
+                    if explicit_prefer is None
+                    else explicit_prefer
+                )
+
                 parse_result: ParseResult | None = None
                 if not force_reparse and parsed_path.is_file() and markdown_path.is_file():
                     cached = load_parsed_checkpoint(orchestrator.data_dir, sha, orig_filename, ext)
                     if cached is not None:
                         cached_engine = cached.extra_meta.get("engine")
-                        effective_prefer = (
-                            orchestrator.prefer_pymupdf4llm
-                            if prefer_pymupdf4llm is None
-                            else prefer_pymupdf4llm
-                        )
                         if is_cache_engine_mismatch(cached_engine, effective_prefer):
                             parse_result = None
                             force_reparse = True
@@ -102,11 +111,6 @@ async def run_process_to_classification(
                         await orchestrator._update_state(
                             doc_id, active_job_id, status="parsing", stage="parsing", progress=0.2, timings=timings
                         )
-                        effective_prefer_pymupdf = (
-                            orchestrator.prefer_pymupdf4llm
-                            if prefer_pymupdf4llm is None
-                            else prefer_pymupdf4llm
-                        )
                         parse_task_fn = getattr(worker_mod, "_worker_parse_task")
                         loop = asyncio.get_running_loop()
                         if orchestrator.use_process_pool:
@@ -119,7 +123,7 @@ async def run_process_to_classification(
                                     sha,
                                     orig_filename,
                                     force_reparse,
-                                    effective_prefer_pymupdf,
+                                    effective_prefer,
                                     orchestrator.excel_window_rows,
                                     orchestrator.max_upload_size_mb,
                                     orchestrator.device,
@@ -137,7 +141,7 @@ async def run_process_to_classification(
                                 sha,
                                 orig_filename,
                                 force_reparse,
-                                effective_prefer_pymupdf,
+                                effective_prefer,
                                 orchestrator.excel_window_rows,
                                 orchestrator.max_upload_size_mb,
                                 orchestrator.device,

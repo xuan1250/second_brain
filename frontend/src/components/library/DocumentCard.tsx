@@ -160,7 +160,7 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
                   onClick={() =>
                     onRetry({ preferFastPath: true, forceReparse: true })
                   }
-                  title="Bypass Docling OCR, parse digital text via fast CPU (pymupdf4llm)"
+                  title="Bypass Docling OCR, parse digital text via fast CPU (PDFium)"
                   className="rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 px-1.5 py-0.5 text-[10px] font-medium transition disabled:opacity-50"
                 >
                   Fast-Text Retry

@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import openpyxl
-import pymupdf
 import pytest
+from tests.pdf_test_utils import PdfTestBuilder
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -76,16 +76,15 @@ def sample_xlsx_bytes(tmp_path: Path) -> bytes:
 @pytest.fixture
 def sample_pdf_bytes(tmp_path: Path) -> bytes:
     path = tmp_path / "board_summary.pdf"
-    doc = pymupdf.open()
-    page = doc.new_page()
+    builder = PdfTestBuilder()
+    page = builder.new_page()
     page.insert_text((72, 72), "1. Executive Summary", fontsize=16)
     page.insert_text(
         (72, 110),
         "Operating margin expanded by 3.2% year-over-year driven by supply chain automation.",
         fontsize=11,
     )
-    doc.save(str(path))
-    doc.close()
+    builder.save(path)
     return path.read_bytes()
 
 
@@ -103,7 +102,7 @@ async def api_client(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("FRONTEND_DIST_DIR", str(dist_dir))
     monkeypatch.setenv("QDRANT_URL", ":memory:")
     monkeypatch.setenv("INGESTION_USE_PROCESS_POOL", "false")
-    monkeypatch.setenv("PREFER_PYMUPDF4LLM", "true")
+    monkeypatch.setenv("PREFER_FAST_PDF", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
     monkeypatch.setenv("INGESTION_ENABLE_LLM_CLASSIFICATION_FALLBACK", "false")
 

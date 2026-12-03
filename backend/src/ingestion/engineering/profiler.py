@@ -4,9 +4,16 @@ from __future__ import annotations
 import re
 from typing import Any, Sequence
 
-import pymupdf as fitz
+from src.ingestion.pdf_adapter import (
+    PdfDocumentView,
+    PdfPageView,
+    ensure_page_view,
+    iter_page_views,
+)
 
 from src.ingestion.engineering.geometry import (
+    _bbox_mid_y,
+    _cluster_1d,
     _count_rotated_spans,
     _estimate_column_bands,
     _get_visual_drawings,
@@ -32,8 +39,52 @@ from src.ingestion.engineering.patterns import (
 )
 
 
-def profile_pdf_page(page: fitz.Page) -> tuple[str, dict[str, Any]]:
-    """Classify a single PyMuPDF page in <5ms into one of 6 deterministic geometry modes."""
+def _extract_visual_cell_lines(text_dict: dict[str, Any]) -> list[str]:
+    """Split horizontally separated spans into distinct visual lines ordered top-to-bottom."""
+    horiz_spans: list[dict[str, Any]] = []
+    for block in text_dict.get("blocks", ()):
+        for line in block.get("lines", ()):
+            direction = line.get("dir", (1.0, 0.0))
+            if abs(float(direction[0])) < 0.2 and abs(float(direction[1])) > 0.8:
+                continue
+            for span in line.get("spans", ()):
+                txt = (span.get("text") or "").strip()
+                if txt:
+                    horiz_spans.append(span)
+
+    if not horiz_spans:
+        return []
+
+    y_mids = [_bbox_mid_y(s["bbox"]) for s in horiz_spans]
+    rows = sorted(
+        _cluster_1d(y_mids, tol=3.0),
+        key=lambda grp: sum(y_mids[i] for i in grp) / len(grp),
+    )
+
+    out_lines: list[str] = []
+    for grp in rows:
+        row_spans = sorted((horiz_spans[i] for i in grp), key=lambda s: float(s["bbox"][0]))
+        cur_texts = [str(row_spans[0]["text"]).strip()]
+        prev_x1 = float(row_spans[0]["bbox"][2])
+        prev_size = float(row_spans[0].get("size") or 10.0)
+        for sp in row_spans[1:]:
+            sp_x0 = float(sp["bbox"][0])
+            sp_x1 = float(sp["bbox"][2])
+            sp_size = float(sp.get("size") or prev_size)
+            if (sp_x0 - prev_x1) > max(12.0, max(prev_size, sp_size) * 1.5):
+                out_lines.append(" ".join(cur_texts))
+                cur_texts = [str(sp["text"]).strip()]
+            else:
+                cur_texts.append(str(sp["text"]).strip())
+            prev_x1 = max(prev_x1, sp_x1)
+            prev_size = sp_size
+        out_lines.append(" ".join(cur_texts))
+    return [ln for ln in out_lines if ln]
+
+
+def profile_pdf_page(page: PdfPageView) -> tuple[str, dict[str, Any]]:
+    """Classify a single PDF page in <5ms into one of 6 deterministic geometry modes."""
+    page = ensure_page_view(page)
     rect = page.rect
     width = float(rect.width)
     height = float(rect.height)
@@ -72,9 +123,11 @@ def profile_pdf_page(page: fitz.Page) -> tuple[str, dict[str, Any]]:
         return "matrix_rotated_headers", metrics
 
     # 3. Document Legend & Notes page (must not be a full matrix or wide schedule)
-    symbol_def_count = len(_SYMBOL_DEF_INLINE_RE.findall(raw_text))
+    cell_lines = _extract_visual_cell_lines(text_dict)
+    cell_text = "\n".join(cell_lines) if cell_lines else raw_text
+    symbol_def_count = len(_SYMBOL_DEF_INLINE_RE.findall(cell_text))
     note_def_count = sum(
-        1 for line in raw_text.splitlines() if _NOTE_DEF_START_RE.match(line)
+        1 for line in cell_text.splitlines() if _NOTE_DEF_START_RE.match(line)
     )
     has_legend_heading = bool(re.search(r"\bLEGEND\b", raw_text, re.IGNORECASE))
     if (
@@ -113,15 +166,11 @@ def profile_pdf_page(page: fitz.Page) -> tuple[str, dict[str, Any]]:
 
 
 def extract_legend_context(
-    doc_or_pages: fitz.Document | Sequence[fitz.Page],
+    doc_or_pages: PdfDocumentView | Sequence[PdfPageView],
     page_modes: dict[int | str, str] | Sequence[str] | None = None,
 ) -> LegendContext:
     """Scan legend/notes pages and matrix note blocks to build a LegendContext."""
-    pages: list[fitz.Page] = (
-        [doc_or_pages[i] for i in range(len(doc_or_pages))]
-        if isinstance(doc_or_pages, fitz.Document)
-        else list(doc_or_pages)
-    )
+    pages: list[PdfPageView] = list(iter_page_views(doc_or_pages))
 
     symbol_map: dict[str, str] = {}
     notes_map: dict[str, str] = {}
@@ -140,7 +189,8 @@ def extract_legend_context(
         if mode not in ("document_legend_notes", "matrix_rotated_headers"):
             continue
 
-        text = _get_visual_text_lines(page)
+        cell_lines = _extract_visual_cell_lines(_get_visual_text_dict(page))
+        text = "\n".join(cell_lines) if cell_lines else _get_visual_text_lines(page)
         if not text.strip():
             continue
 
@@ -222,12 +272,13 @@ def extract_legend_context(
 
 
 def _build_legend_page_result(
-    page: fitz.Page,
+    page: PdfPageView,
     page_number: int,
     metrics: dict[str, Any],
     legend_ctx: LegendContext,
 ) -> PageExtractionResult:
     """Create a PageExtractionResult and EngineeringPageRecord for a Legend & Notes page."""
+    page = ensure_page_view(page)
     raw_text = _get_visual_text_lines(page).strip()
     first_line = next((ln.strip() for ln in raw_text.splitlines() if ln.strip()), f"Legend & Notes (Page {page_number})")
     summary = legend_ctx.format_summary() or raw_text

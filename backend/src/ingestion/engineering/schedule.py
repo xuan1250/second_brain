@@ -3,8 +3,6 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
-import pymupdf as fitz
-
 from src.ingestion.constants import format_markdown_table
 from src.ingestion.engineering.geometry import (
     _bbox_mid_x,
@@ -18,6 +16,7 @@ from src.ingestion.engineering.geometry import (
 from src.ingestion.engineering.models import EngineeringPageRecord, PageExtractionResult
 from src.ingestion.engineering.patterns import _SCHEDULE_HEADER_KEYWORDS, _extract_record_tags
 from src.ingestion.engineering.profiler import profile_pdf_page
+from src.ingestion.pdf_adapter import PdfPageView, ensure_page_view
 
 
 def _extract_page_title_and_context(
@@ -166,12 +165,13 @@ def _assign_row_words_to_columns(
 
 
 def extract_coord_grid_schedule(
-    page: fitz.Page,
+    page: PdfPageView,
     page_number: int,
     *,
     metrics: dict[str, Any] | None = None,
 ) -> PageExtractionResult:
     """Reconstruct wide coordinate-grid tables/schedules with exact column-header bindings."""
+    page = ensure_page_view(page)
     if metrics is None:
         _, metrics = profile_pdf_page(page)
     words = _get_visual_words(page)

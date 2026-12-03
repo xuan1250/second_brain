@@ -15,6 +15,7 @@ import { getAuthorityTierMeta } from "../../lib/documentMeta";
 import { resolveDomainMeta } from "../../lib/domainTheme";
 import { formatPercent, formatSubdomainLeaf } from "../../lib/format";
 import type { DocumentItem, DomainItem } from "../../lib/types";
+import { isFastCpuEngine } from "../../lib/types/document";
 
 export function FileTypeIcon({ fileType }: { fileType: string }) {
   const ft = (fileType || "").toLowerCase();
@@ -168,10 +169,10 @@ export function EngineBadge({ doc }: { doc: DocumentItem }) {
     );
   }
 
-  if (doc.parsing_engine === "pymupdf4llm") {
+  if (isFastCpuEngine(doc.parsing_engine)) {
     return (
       <span
-        title="PyMuPDF Fast CPU Engine"
+        title="Fast CPU PDF Engine"
         className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-medium text-sky-300"
       >
         <Zap className="h-2.5 w-2.5 text-sky-400" />

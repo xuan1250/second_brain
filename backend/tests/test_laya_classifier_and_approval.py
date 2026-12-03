@@ -496,7 +496,7 @@ async def test_orchestrator_review_all_mode_pauses_at_awaiting_approval(tmp_path
         "file_type": "pdf",
         "markdown": "# Technical Specification\n\nTransformer voltage under IEEE C57.104.",
         "page_count": 2,
-        "extra_meta": {"engine": "pymupdf4llm"},
+        "extra_meta": {"engine": "pdfium_fast"},
     }
     (data_dir / "parsed" / f"{sha}.json").write_text(json.dumps(parsed_json))
     (data_dir / "markdown" / f"{sha}.md").write_text(parsed_json["markdown"])
@@ -564,7 +564,7 @@ async def test_orchestrator_auto_all_mode(tmp_path, seeded_session_factory):
         "file_type": "pdf",
         "markdown": "# Balance Sheet\n\nDepreciation under US GAAP ASC 360.",
         "page_count": 1,
-        "extra_meta": {"engine": "pymupdf4llm"},
+        "extra_meta": {"engine": "pdfium_fast"},
     }
     (data_dir / "parsed" / f"{sha}.json").write_text(json.dumps(parsed_json))
     (data_dir / "markdown" / f"{sha}.md").write_text(parsed_json["markdown"])

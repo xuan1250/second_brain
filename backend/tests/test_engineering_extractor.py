@@ -5,10 +5,12 @@ import time
 from pathlib import Path
 
 import numpy as np
-import pymupdf as fitz
+import pypdfium2 as pdfium
 import pytest
 
 from scripts.generate_engineering_fixtures import generate_all_fixtures
+from src.ingestion.pdf_adapter import open_pdf
+from tests.pdf_test_utils import PdfTestBuilder
 from src.ingestion.engineering_extractor import (
     LegendContext,
     _merge_adjacent_voting_spans,
@@ -42,8 +44,8 @@ def engineering_fixtures() -> dict[str, Path]:
 
 
 def _build_portrait_prose_pdf(path: Path) -> Path:
-    doc = fitz.open()
-    page = doc.new_page(width=612, height=792)
+    builder = PdfTestBuilder()
+    page = builder.new_page(width=612, height=792)
     page.insert_text((72, 72), "1. Executive Summary", fontsize=16)
     page.insert_text(
         (72, 110),
@@ -51,22 +53,16 @@ def _build_portrait_prose_pdf(path: Path) -> Path:
         "Customer retention remains above ninety-four percent across all geographic operating segments.",
         fontsize=11,
     )
-    doc.save(str(path))
-    doc.close()
-    return path
+    return builder.save(path)
 
 
 def _build_image_heavy_portrait_pdf(path: Path) -> Path:
-    doc = fitz.open()
-    page = doc.new_page(width=612, height=792)
+    builder = PdfTestBuilder()
+    page = builder.new_page(width=612, height=792)
     page.insert_text((72, 72), "Fig. 1 Layout Overview", fontsize=10)
-    pix = fitz.Pixmap(fitz.csRGB, (0, 0, 12, 12), False)
-    img_bytes = pix.tobytes("png")
     for idx in range(3):
-        page.insert_image(fitz.Rect(60, 100 + idx * 40, 100, 140 + idx * 40), stream=img_bytes)
-    doc.save(str(path))
-    doc.close()
-    return path
+        page.insert_solid_image((60, 100 + idx * 40, 100, 140 + idx * 40), width_px=12, height_px=12)
+    return builder.save(path)
 
 
 def test_fixtures_total_size_under_300kb(engineering_fixtures: dict[str, Path]):
@@ -80,61 +76,53 @@ def test_fixture_generator_supports_source_dir_slicing(tmp_path: Path, engineeri
     src_dir = tmp_path / "source"
     src_dir.mkdir()
     # Create multi-page source PDFs matching the expected page indices (P2, P3-P4, P8/P51, P3)
-    for name, total_pages, copy_from in [
-        ("Cabinet_Wiring_Rev1.pdf", 3, engineering_fixtures["cabinet_wiring"]),
-        ("Process_Cause_and_Effect_Chart.pdf", 5, engineering_fixtures["ce_chart"]),
-        ("ESDS_Logic_Diagrams.pdf", 52, engineering_fixtures["esds_logic"]),
-        ("LV_SWGR_Logic_Main.pdf", 4, engineering_fixtures["lv_swgr"]),
-    ]:
-        out = fitz.open()
-        for _ in range(total_pages):
-            out.new_page(width=1190, height=842)
-        src_doc = fitz.open(str(copy_from))
-        if name.startswith("Cabinet"):
-            out.delete_page(1)
-            out.insert_pdf(src_doc, from_page=0, to_page=0, start_at=1)
-        elif name.startswith("Process"):
-            out.delete_page(2)
-            out.delete_page(2)
-            out.insert_pdf(src_doc, from_page=0, to_page=1, start_at=2)
-        elif name.startswith("ESDS"):
-            out.delete_page(7)
-            out.insert_pdf(src_doc, from_page=0, to_page=0, start_at=7)
-            out.delete_page(50)
-            out.insert_pdf(src_doc, from_page=1, to_page=1, start_at=50)
-        else:
-            out.delete_page(2)
-            out.insert_pdf(src_doc, from_page=0, to_page=0, start_at=2)
-        src_doc.close()
-        out.save(str(src_dir / name))
-        out.close()
+    specs = [
+        ("Cabinet_Wiring_Rev1.pdf", 3, engineering_fixtures["cabinet_wiring"], {1: 0}),
+        ("Process_Cause_and_Effect_Chart.pdf", 5, engineering_fixtures["ce_chart"], {2: 0, 3: 1}),
+        ("ESDS_Logic_Diagrams.pdf", 52, engineering_fixtures["esds_logic"], {7: 0, 50: 1}),
+        ("LV_SWGR_Logic_Main.pdf", 4, engineering_fixtures["lv_swgr"], {2: 0}),
+    ]
+    for name, total_pages, copy_from, page_map in specs:
+        out = pdfium.PdfDocument.new()
+        src_doc = pdfium.PdfDocument(str(copy_from))
+        try:
+            for idx in range(total_pages):
+                if idx in page_map:
+                    out.import_pages(src_doc, pages=[page_map[idx]])
+                else:
+                    blank = out.new_page(1190, 842)
+                    blank.close()
+            out.save(str(src_dir / name))
+        finally:
+            src_doc.close()
+            out.close()
 
     sliced_out = tmp_path / "sliced"
     generated = generate_all_fixtures(out_dir=sliced_out, source_dir=src_dir)
     assert len(generated) == 4
-    with fitz.open(str(generated["esds_logic_p8_p51.pdf"])) as sliced_esds:
+    with open_pdf(generated["esds_logic_p8_p51.pdf"]) as sliced_esds:
         assert len(sliced_esds) == 2
-        assert "LTRCV_12" in sliced_esds[0].get_text("text")
-        assert "MAIN_07" in sliced_esds[1].get_text("text")
+        assert "LTRCV_12" in sliced_esds[0].get_plain_text()
+        assert "MAIN_07" in sliced_esds[1].get_plain_text()
 
 
 def test_profile_pdf_page_modes_and_speed(tmp_path: Path, engineering_fixtures: dict[str, Path]):
     prose_pdf = _build_portrait_prose_pdf(tmp_path / "prose.pdf")
     img_pdf = _build_image_heavy_portrait_pdf(tmp_path / "complex.pdf")
 
-    with fitz.open(str(prose_pdf)) as doc:
+    with open_pdf(prose_pdf) as doc:
         t0 = time.perf_counter()
         mode, _ = profile_pdf_page(doc[0])
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         assert mode == "standard_prose"
         assert elapsed_ms < 50.0
 
-    with fitz.open(str(img_pdf)) as doc:
+    with open_pdf(img_pdf) as doc:
         mode, metrics = profile_pdf_page(doc[0])
         assert mode == "standard_prose"
         assert metrics["drawing_count"] <= 300
 
-    with fitz.open(str(engineering_fixtures["cabinet_wiring"])) as doc:
+    with open_pdf(engineering_fixtures["cabinet_wiring"]) as doc:
         t0 = time.perf_counter()
         mode, metrics = profile_pdf_page(doc[0])
         assert (time.perf_counter() - t0) * 1000.0 < 50.0
@@ -142,7 +130,7 @@ def test_profile_pdf_page_modes_and_speed(tmp_path: Path, engineering_fixtures: 
         assert metrics["drawing_count"] > 160
         assert metrics["column_band_count"] >= 10
 
-    with fitz.open(str(engineering_fixtures["ce_chart"])) as doc:
+    with open_pdf(engineering_fixtures["ce_chart"]) as doc:
         m1, _ = profile_pdf_page(doc[0])
         m2, metrics2 = profile_pdf_page(doc[1])
         assert m1 == "document_legend_notes"
@@ -150,7 +138,7 @@ def test_profile_pdf_page_modes_and_speed(tmp_path: Path, engineering_fixtures: 
         assert metrics2["rotated_span_count"] >= 15
         assert metrics2["drawing_count"] > 160
 
-    with fitz.open(str(engineering_fixtures["esds_logic"])) as doc:
+    with open_pdf(engineering_fixtures["esds_logic"]) as doc:
         m1, met1 = profile_pdf_page(doc[0])
         m2, met2 = profile_pdf_page(doc[1])
         assert m1 == "cad_logic_diagram"
@@ -158,7 +146,7 @@ def test_profile_pdf_page_modes_and_speed(tmp_path: Path, engineering_fixtures: 
         assert met1["drawing_count"] > 160
         assert met2["drawing_count"] > 160
 
-    with fitz.open(str(engineering_fixtures["lv_swgr"])) as doc:
+    with open_pdf(engineering_fixtures["lv_swgr"]) as doc:
         mode, metrics = profile_pdf_page(doc[0])
         assert mode == "exploded_cad_ocr"
         assert metrics["word_count"] == 0
@@ -166,7 +154,7 @@ def test_profile_pdf_page_modes_and_speed(tmp_path: Path, engineering_fixtures: 
 
 
 def test_cabinet_wiring_schedule_extraction(engineering_fixtures: dict[str, Path]):
-    with fitz.open(str(engineering_fixtures["cabinet_wiring"])) as doc:
+    with open_pdf(engineering_fixtures["cabinet_wiring"]) as doc:
         res = extract_coord_grid_schedule(doc[0], page_number=1)
 
     assert res.mode == "coord_grid_schedule"
@@ -192,8 +180,8 @@ def test_cabinet_wiring_schedule_extraction(engineering_fixtures: dict[str, Path
 def test_coord_grid_schedule_x_centroid_fallback(tmp_path: Path):
     """When grid lines are absent/incomplete, dynamic x-centroid clustering still binds columns."""
     pdf_path = tmp_path / "borderless_schedule.pdf"
-    doc = fitz.open()
-    page = doc.new_page(width=1190, height=842)
+    builder = PdfTestBuilder()
+    page = builder.new_page(width=1190, height=842)
     xs = [50, 120, 240, 360, 480, 600, 740]
     headers = ["ITEM", "FIELD TAG", "DCS TAG", "TERMINAL", "FCS NODE", "MODULE", "SERVICE"]
     for x, h in zip(xs, headers):
@@ -207,10 +195,9 @@ def test_coord_grid_schedule_x_centroid_fallback(tmp_path: Path):
     for r_idx, r_vals in enumerate(rows):
         for x, val in zip(xs, r_vals):
             page.insert_text((x, 130 + r_idx * 25), val, fontsize=9)
-    doc.save(str(pdf_path))
-    doc.close()
+    builder.save(pdf_path)
 
-    with fitz.open(str(pdf_path)) as doc:
+    with open_pdf(pdf_path) as doc:
         mode, _ = profile_pdf_page(doc[0])
         assert mode == "coord_grid_schedule"
         res = extract_coord_grid_schedule(doc[0], page_number=1)
@@ -220,7 +207,7 @@ def test_coord_grid_schedule_x_centroid_fallback(tmp_path: Path):
 
 
 def test_process_ce_legend_and_bidirectional_matrix(engineering_fixtures: dict[str, Path]):
-    with fitz.open(str(engineering_fixtures["ce_chart"])) as doc:
+    with open_pdf(engineering_fixtures["ce_chart"]) as doc:
         legend_ctx = extract_legend_context(doc)
         assert legend_ctx.symbol_map["X"] == "CLOSE / TRIP / ACTIVE SIGNAL"
         assert legend_ctx.symbol_map["O"] == "OPEN"
@@ -267,7 +254,7 @@ def test_process_ce_legend_and_bidirectional_matrix(engineering_fixtures: dict[s
 
 
 def test_esds_logic_diagram_extraction(engineering_fixtures: dict[str, Path]):
-    with fitz.open(str(engineering_fixtures["esds_logic"])) as doc:
+    with open_pdf(engineering_fixtures["esds_logic"]) as doc:
         r1 = extract_cad_logic_sheet(doc[0], page_number=1)
         r2 = extract_cad_logic_sheet(doc[1], page_number=2)
 
@@ -322,10 +309,10 @@ def test_dpi_clamping_and_iou_deduplication():
 
 
 def test_exploded_cad_ocr_mock_and_real_rapidocr(engineering_fixtures: dict[str, Path]):
-    with fitz.open(str(engineering_fixtures["lv_swgr"])) as doc:
+    with open_pdf(engineering_fixtures["lv_swgr"]) as doc:
         page = doc[0]
-        assert len(page.get_text("words")) == 0
-        assert len(page.get_drawings()) > 350
+        assert len(page.get_visual_words()) == 0
+        assert len(page.get_visual_drawings()) > 350
 
         # 1. Mock engine test verifying 5 tiles (2x2 + title_block), batch=1 calls, and IoU dedup
         calls: list[tuple[int, int]] = []
@@ -414,8 +401,8 @@ def test_inspect_pdf_fast_path_cad_and_prose_guards(
 
     # Landscape PDF with >=25 vector drawings but standard_prose text falls back to landscape_cad_grid guard
     landscape_grid_pdf = tmp_path / "landscape_grid_prose.pdf"
-    doc = fitz.open()
-    page = doc.new_page(width=1190, height=842)
+    builder = PdfTestBuilder()
+    page = builder.new_page(width=1190, height=842)
     page.insert_text(
         (72, 72),
         "General equipment overview notes covering installation tolerances, inspection steps, "
@@ -424,8 +411,7 @@ def test_inspect_pdf_fast_path_cad_and_prose_guards(
     )
     for idx in range(28):
         page.draw_line((60, 140 + idx * 12), (460, 140 + idx * 12))
-    doc.save(str(landscape_grid_pdf))
-    doc.close()
+    builder.save(landscape_grid_pdf)
 
     is_fast_land, land_reason = inspect_pdf_fast_path(landscape_grid_pdf)
     assert is_fast_land is False
@@ -486,15 +472,15 @@ def test_parser_service_engineering_cad_all_fixtures_and_cache_guards(
         mock_eng.assert_not_called()
         mock_dl.assert_not_called()
 
-    fast_override = parser.parse(cad_fixture, use_pymupdf_fallback=True)
+    fast_override = parser.parse(cad_fixture, use_fast_fallback=True)
     assert fast_override.from_cache is False
-    assert fast_override.extra_meta["engine"] == "pymupdf4llm"
+    assert fast_override.extra_meta["engine"] == "pdfium_fast"
 
     # 3. Unexpected exception in extract_engineering_pdf falls through cleanly to standard PDF routing
     prose_pdf = _build_portrait_prose_pdf(tmp_path / "fallback_prose.pdf")
     with patch("src.ingestion.parser.extract_engineering_pdf", side_effect=RuntimeError("boom")):
-        prose_res = parser.parse(prose_pdf, use_pymupdf_fallback=None)
-    assert prose_res.extra_meta["engine"] == "pymupdf4llm"
+        prose_res = parser.parse(prose_pdf, use_fast_fallback=None)
+    assert prose_res.extra_meta["engine"] == "pdfium_fast"
 
 
 @pytest.mark.asyncio
@@ -536,19 +522,19 @@ async def test_orchestrator_cad_upgrade_protection_and_checkpoint_reuse(
             assert doc1.status == "ready"
             assert doc1.parsing_engine == "engineering_cad"
 
-            # Re-ingesting with prefer_pymupdf4llm=False must NOT trigger re-parse upgrade
+            # Re-ingesting with prefer_fast_path=False must NOT trigger re-parse upgrade
             with patch("src.ingestion.worker._worker_parse_task") as mock_parse_task:
                 doc2 = await orchestrator.ingest_file(
-                    cad_pdf, prefer_pymupdf4llm=False, approval_mode="auto_all"
+                    cad_pdf, prefer_fast_path=False, approval_mode="auto_all"
                 )
                 assert doc2.id == doc1.id
                 assert doc2.parsing_engine == "engineering_cad"
                 mock_parse_task.assert_not_called()
 
-            # Stage 1 classification call with prefer_pymupdf4llm=False reuses engineering_cad disk checkpoint
+            # Stage 1 classification call with prefer_fast_path=False reuses engineering_cad disk checkpoint
             with patch("src.ingestion.worker._worker_parse_task") as mock_parse_task:
                 doc3, _ = await orchestrator.process_to_classification(
-                    doc1.id, prefer_pymupdf4llm=False, approval_mode="auto_all"
+                    doc1.id, prefer_fast_path=False, approval_mode="auto_all"
                 )
                 assert doc3.parsing_engine == "engineering_cad"
                 mock_parse_task.assert_not_called()
@@ -609,6 +595,7 @@ async def test_fastapi_upload_cad_dedup_downgrade_protection_and_explicit_retry(
     monkeypatch.setenv("INGESTION_USE_PROCESS_POOL", "false")
     monkeypatch.setenv("INGESTION_ENABLE_LLM_CLASSIFICATION_FALLBACK", "false")
     monkeypatch.delenv("PREFER_PYMUPDF4LLM", raising=False)
+    monkeypatch.delenv("PREFER_FAST_PDF", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
 
     get_settings.cache_clear()
@@ -688,7 +675,7 @@ async def test_fastapi_upload_cad_dedup_downgrade_protection_and_explicit_retry(
                     ).scalar_one()
                 assert job_count_before_retry == 1
 
-                # 4. Explicit retry with force_reparse=true&prefer_fast_path=true overrides to pymupdf4llm
+                # 4. Explicit retry with force_reparse=true&prefer_fast_path=true overrides to pdfium_fast
                 resp_retry = await client.post(
                     f"/api/v1/documents/{doc_id}/retry?force_reparse=true&prefer_fast_path=true"
                 )
@@ -698,7 +685,7 @@ async def test_fastapi_upload_cad_dedup_downgrade_protection_and_explicit_retry(
 
                 final_retry = await _wait_ready(client, doc_id)
                 assert final_retry["status"] == "ready"
-                assert final_retry["parsing_engine"] == "pymupdf4llm"
+                assert final_retry["parsing_engine"] == "pdfium_fast"
     finally:
         set_classifier_force_stub(False)
         unload_classifier()
@@ -713,15 +700,13 @@ async def test_fastapi_upload_cad_dedup_downgrade_protection_and_explicit_retry(
 
 def _build_rotated_fgs_ce_pdf(path: Path) -> Path:
     """Create a 3-page /Rotate 90 Fire & Gas C&E chart exercising dense grids, merged cells, and continuation pruning."""
-    doc = fitz.open()
+    builder = PdfTestBuilder()
 
     # Page 1: Rotated cover/summary sheet (must NOT become matrix_rotated_headers)
-    p1 = doc.new_page(width=842.0, height=1191.0)
-    # Place unrotated text at top-to-bottom coordinates; set_rotation(90) rotates visual display
+    p1 = builder.new_page(width=1191.0, height=842.0, rotation=90)
     p1.insert_text((80, 180), "Fire and Gas Cause & Effect Chart - Cover Sheet", fontsize=14, fontname="helv")
     p1.insert_text((80, 230), "Project Doc No: 195363-07-LS-0001 | Rev.2", fontsize=10, fontname="helv")
     p1.insert_text((80, 270), "General notes and revision history for LNG receiving terminal.", fontsize=10, fontname="helv")
-    p1.set_rotation(90)
 
     def _add_rotated_matrix_page(
         *,
@@ -730,39 +715,21 @@ def _build_rotated_fgs_ce_pdf(path: Path) -> Path:
         merged_pairs: bool = False,
         with_notes: bool = False,
     ) -> None:
-        # Build visual landscape content directly then rotate page? Note in PyMuPDF 2.0
-        # drawing in unrotated (842x1191) rotated-90 space with rotate=90 reproduces real CAD /Rotate 90 PDFs.
-        # Specifically: unrotated text written with rotate=90 has unrotated dir=(0,-1) -> visual dir=(1,0),
-        # and unrotated text with dir=(1,0) has visual dir=(0,1) -> vertical Effect headers!
-        # Let's construct in visual coords (1191x842) and inverse-transform by page.derotation_matrix,
-        # which guarantees authentic /Rotate 90 unrotated PDF stream + /Rotate 90 dictionary!
-        page = doc.new_page(width=842.0, height=1191.0)
-        page.set_rotation(90)
-        dm = page.derotation_matrix
+        # PdfTestBuilder swaps unrotated MediaBox to portrait (842 x 1191) + /Rotate 90,
+        # while accepting visual (1191 x 842) coordinates.
+        page = builder.new_page(width=1191.0, height=842.0, rotation=90)
 
         def put_horiz(vx: float, vy: float, text: str, fs: float = 3.5) -> None:
-            pt = fitz.Point(vx, vy) * dm
-            page.insert_text((pt.x, pt.y), text, fontsize=fs, fontname="helv", rotate=90)
+            page.insert_text((vx, vy), text, fontsize=fs, fontname="helv", rotate=0)
 
         def put_vert(vx: float, vy: float, text: str, fs: float = 3.5) -> None:
-            pt = fitz.Point(vx, vy) * dm
-            page.insert_text((pt.x, pt.y), text, fontsize=fs, fontname="helv", rotate=180)
+            page.insert_text((vx, vy), text, fontsize=fs, fontname="helv", rotate=90)
 
         def vline(vx: float, vy0: float, vy1: float) -> None:
-            p_a = fitz.Point(vx, vy0) * dm
-            p_b = fitz.Point(vx, vy1) * dm
-            if abs(p_a.x - p_b.x) < 1.0:
-                page.draw_rect(fitz.Rect(p_a.x - 0.2, min(p_a.y, p_b.y), p_a.x + 0.2, max(p_a.y, p_b.y)), width=0.4)
-            else:
-                page.draw_rect(fitz.Rect(min(p_a.x, p_b.x), p_a.y - 0.2, max(p_a.x, p_b.x), p_a.y + 0.2), width=0.4)
+            page.draw_line((vx, vy0), (vx, vy1), color=(0, 0, 0), width=0.4)
 
         def hline(vy: float, vx0: float, vx1: float) -> None:
-            p_a = fitz.Point(vx0, vy) * dm
-            p_b = fitz.Point(vx1, vy) * dm
-            if abs(p_a.y - p_b.y) < 1.0:
-                page.draw_rect(fitz.Rect(min(p_a.x, p_b.x), p_a.y - 0.2, max(p_a.x, p_b.x), p_a.y + 0.2), width=0.4)
-            else:
-                page.draw_rect(fitz.Rect(p_a.x - 0.2, min(p_a.y, p_b.y), p_a.x + 0.2, max(p_a.y, p_b.y)), width=0.4)
+            page.draw_line((vx0, vy), (vx1, vy), color=(0, 0, 0), width=0.4)
 
         # Layout coordinates in visual 1191x842 space matching real F&G CAD sheet
         hdr_top, hdr_bot = 55.0, 275.0
@@ -893,9 +860,7 @@ def _build_rotated_fgs_ce_pdf(path: Path) -> Path:
         ],
     )
 
-    doc.save(str(path))
-    doc.close()
-    return path
+    return builder.save(path)
 
 
 def test_rotated_fire_and_gas_ce_matrix_grid_and_continuation(tmp_path: Path):

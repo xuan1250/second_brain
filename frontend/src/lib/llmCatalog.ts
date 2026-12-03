@@ -68,7 +68,7 @@ export const INGESTION_MODE_OPTIONS: {
     compactTooltip: "⚡ Auto (Recommended): Balanced heuristic routing",
     compactActiveClass: "bg-indigo-600 text-white shadow-xs font-semibold",
     settingsTitle: "Auto (Adaptive)",
-    settingsDesc: "Docling with PyMuPDF4LLM auto-fallback",
+    settingsDesc: "Docling with Fast CPU auto-fallback",
   },
   {
     id: "gpu",
@@ -81,10 +81,10 @@ export const INGESTION_MODE_OPTIONS: {
   {
     id: "fast",
     compactLabel: "📄 Fast CPU",
-    compactTooltip: "📄 Fast CPU: PyMuPDF high-speed extraction",
+    compactTooltip: "📄 Fast CPU: PDFium high-speed extraction",
     compactActiveClass: "bg-sky-600 text-white shadow-xs font-semibold",
     settingsTitle: "Fast Path",
-    settingsDesc: "Force PyMuPDF4LLM for instant parsing",
+    settingsDesc: "Force PDFium Fast CPU for instant parsing",
   },
 ];
 

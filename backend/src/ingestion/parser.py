@@ -1,4 +1,4 @@
-"""Document parsing service: Docling v2 primary router, pymupdf4llm fallback, and Excel windowing."""
+"""Document parsing service: Docling v2 primary router, PDFium fast-CPU fallback, and Excel windowing."""
 from __future__ import annotations
 
 import hashlib
@@ -17,10 +17,11 @@ except (ImportError, OSError):
 
 from src.config import get_settings
 from src.ingestion.constants import (
+    FAST_CPU_ENGINE,
     HIGH_FIDELITY_ENGINES,
     SUPPORTED_EXTENSIONS,
     is_cache_engine_mismatch,
-    resolve_prefer_pymupdf4llm,
+    resolve_prefer_fast_path,
 )
 from src.ingestion.engineering_extractor import extract_engineering_pdf, profile_pdf_page
 from src.ingestion.indexing.device import resolve_compute_device
@@ -29,6 +30,8 @@ from src.ingestion.office_parsers import (
     parse_pptx_fallback,
     parse_xlsx_workbook,
 )
+from src.ingestion.pdf_adapter import open_pdf
+from src.ingestion.pdf_fast_markdown import convert_pdf_to_markdown
 
 logger = logging.getLogger(__name__)
 
@@ -62,12 +65,9 @@ def compute_sha256(file_path: Path) -> str:
 
 
 def inspect_pdf_fast_path(file_path: Path) -> tuple[bool, str]:
-    """Lightweight preflight probe using PyMuPDF to classify digital text vs CAD/scanned/heavy layout."""
-    import pymupdf as fitz
-
+    """Lightweight preflight probe using PDFium to classify digital text vs CAD/scanned/heavy layout."""
     try:
-        doc = fitz.open(str(file_path))
-        try:
+        with open_pdf(file_path) as doc:
             sample_pages = min(5, len(doc))
             total_text_chars = 0
             total_images = 0
@@ -95,8 +95,8 @@ def inspect_pdf_fast_path(file_path: Path) -> tuple[bool, str]:
                         f"engineering_cad_layout (landscape_cad_grid {int(metrics['width'])}x{int(metrics['height'])}, drawings={metrics['drawing_count']})",
                     )
 
-                total_text_chars += len(page.get_text().strip())
-                total_images += len(page.get_images())
+                total_text_chars += len(page.get_plain_text().strip())
+                total_images += page.count_images()
 
             avg_chars = total_text_chars / max(1, sample_pages)
             avg_images = total_images / max(1, sample_pages)
@@ -104,8 +104,6 @@ def inspect_pdf_fast_path(file_path: Path) -> tuple[bool, str]:
             if avg_chars > 120 and avg_images <= 2:
                 return True, f"digital_text (avg {int(avg_chars)} chars/page)"
             return False, f"scanned_or_heavy_layout (avg {avg_images:.1f} images/page)"
-        finally:
-            doc.close()
     except Exception as e:
         return False, f"preflight_inspection_error: {e}"
 
@@ -153,10 +151,12 @@ class DocumentParserService:
     def __init__(
         self,
         data_dir: Path | None = None,
-        prefer_pymupdf4llm: bool | None = None,
+        prefer_fast_path: bool | None = None,
         excel_window_rows: int = EXCEL_WINDOW_ROWS,
         max_upload_size_mb: int | None = None,
         device: str | None = None,
+        *,
+        prefer_pymupdf4llm: bool | None = None,
     ) -> None:
         settings = get_settings()
         self.data_dir = Path(data_dir) if data_dir else settings.data_dir
@@ -164,13 +164,22 @@ class DocumentParserService:
         self.markdown_dir = self.data_dir / "markdown"
         self.parsed_dir.mkdir(parents=True, exist_ok=True)
         self.markdown_dir.mkdir(parents=True, exist_ok=True)
-        self.prefer_pymupdf4llm: bool | None = resolve_prefer_pymupdf4llm(prefer_pymupdf4llm)
+        effective_prefer = prefer_fast_path if prefer_fast_path is not None else prefer_pymupdf4llm
+        self.prefer_fast_path: bool | None = resolve_prefer_fast_path(effective_prefer)
         self.excel_window_rows = excel_window_rows
         self.max_upload_size_mb = (
             max_upload_size_mb if max_upload_size_mb is not None else settings.ingestion.max_upload_size_mb
         )
         self.device = (device or settings.ingestion.device or "auto").strip().lower()
         self._converter: DocumentConverter | None = None
+
+    @property
+    def prefer_pymupdf4llm(self) -> bool | None:
+        return self.prefer_fast_path
+
+    @prefer_pymupdf4llm.setter
+    def prefer_pymupdf4llm(self, value: bool | None) -> None:
+        self.prefer_fast_path = value
 
     def _get_converter(self) -> Any:
         if self._converter is None:
@@ -215,6 +224,7 @@ class DocumentParserService:
         sha256: str | None = None,
         filename: str | None = None,
         force_reparse: bool = False,
+        use_fast_fallback: bool | None = None,
         use_pymupdf_fallback: bool | None = None,
     ) -> ParseResult:
         """Parse a document into structured Markdown and AST, using disk cache if available."""
@@ -226,8 +236,11 @@ class DocumentParserService:
         parsed_path = self.parsed_dir / f"{sha}.json"
         markdown_path = self.markdown_dir / f"{sha}.md"
 
+        explicit_fallback = (
+            use_fast_fallback if use_fast_fallback is not None else use_pymupdf_fallback
+        )
         prefer_fallback = (
-            self.prefer_pymupdf4llm if use_pymupdf_fallback is None else use_pymupdf_fallback
+            self.prefer_fast_path if explicit_fallback is None else explicit_fallback
         )
 
         if not force_reparse:
@@ -300,7 +313,7 @@ class DocumentParserService:
     ) -> tuple[str, dict[str, Any] | None, int | None, dict[str, Any]]:
         fallback_reason = None
         if prefer_fallback is True:
-            return self._parse_pdf_pymupdf4llm(file_path)
+            return self._parse_pdf_fast_cpu(file_path)
 
         try:
             eng_result = extract_engineering_pdf(file_path)
@@ -328,60 +341,54 @@ class DocumentParserService:
                 if md_text and md_text.strip():
                     return md_text, doc_dict, page_count, extra
             except Exception as exc:
-                fallback_reason = f"Docling GPU failed ({exc}); fell back to PyMuPDF CPU"
+                fallback_reason = f"Docling GPU failed ({exc}); fell back to PDFium CPU"
                 logger.warning(
-                    "Explicit GPU parse failed for %s: %s; falling back to pymupdf4llm",
+                    "Explicit GPU parse failed for %s: %s; falling back to PDFium fast CPU",
                     file_path.name,
                     exc,
                 )
-            md_text, doc_dict, page_count, extra = self._parse_pdf_pymupdf4llm(file_path)
+            md_text, doc_dict, page_count, extra = self._parse_pdf_fast_cpu(file_path)
             if fallback_reason:
                 extra["engine_fallback_reason"] = fallback_reason
             return md_text, doc_dict, page_count, extra
 
         is_fast_path, reason = inspect_pdf_fast_path(file_path)
         if is_fast_path:
-            logger.info("PDF %s qualified for Fast-Path: %s; using pymupdf4llm", file_path.name, reason)
-            return self._parse_pdf_pymupdf4llm(file_path)
+            logger.info("PDF %s qualified for Fast-Path: %s; using PDFium fast CPU", file_path.name, reason)
+            return self._parse_pdf_fast_cpu(file_path)
 
         fallback_reason = None
         try:
             md_text, doc_dict, page_count, extra = self._parse_with_docling(file_path, file_type="pdf")
             if md_text and md_text.strip():
                 return md_text, doc_dict, page_count, extra
-            fallback_reason = "Auto Docling returned empty text; fell back to PyMuPDF CPU"
+            fallback_reason = "Auto Docling returned empty text; fell back to PDFium CPU"
             logger.warning(
-                "Auto Docling returned empty text for %s; falling back to pymupdf4llm",
+                "Auto Docling returned empty text for %s; falling back to PDFium fast CPU",
                 file_path.name,
             )
         except Exception as exc:
-            fallback_reason = f"Auto Docling failed ({exc}); fell back to PyMuPDF CPU"
+            fallback_reason = f"Auto Docling failed ({exc}); fell back to PDFium CPU"
             logger.warning(
-                "Auto Docling failed for %s: %s; falling back to pymupdf4llm",
+                "Auto Docling failed for %s: %s; falling back to PDFium fast CPU",
                 file_path.name,
                 exc,
             )
-        md_text, doc_dict, page_count, extra = self._parse_pdf_pymupdf4llm(file_path)
+        md_text, doc_dict, page_count, extra = self._parse_pdf_fast_cpu(file_path)
         if fallback_reason:
             extra["engine_fallback_reason"] = fallback_reason
         return md_text, doc_dict, page_count, extra
 
+    def _parse_pdf_fast_cpu(
+        self, file_path: Path
+    ) -> tuple[str, dict[str, Any] | None, int | None, dict[str, Any]]:
+        md_text, total_pages, pages_meta = convert_pdf_to_markdown(file_path)
+        return md_text, None, total_pages, {"engine": FAST_CPU_ENGINE, "pages": pages_meta}
+
     def _parse_pdf_pymupdf4llm(
         self, file_path: Path
     ) -> tuple[str, dict[str, Any] | None, int | None, dict[str, Any]]:
-        import pymupdf4llm
-
-        page_chunks: list[dict[str, Any]] = pymupdf4llm.to_markdown(str(file_path), page_chunks=True)
-        pages_meta: list[dict[str, Any]] = []
-        md_parts: list[str] = []
-        for idx, p in enumerate(page_chunks, start=1):
-            page_no = int(p.get("metadata", {}).get("page", idx) or idx)
-            text = (p.get("text") or "").strip()
-            if text:
-                md_parts.append(f"<!-- page: {page_no} -->\n{text}")
-                pages_meta.append({"page_number": page_no, "text": text})
-        md_text = "\n\n".join(md_parts)
-        return md_text, None, len(page_chunks), {"engine": "pymupdf4llm", "pages": pages_meta}
+        return self._parse_pdf_fast_cpu(file_path)
 
     def _parse_xlsx(
         self, file_path: Path, orig_filename: str

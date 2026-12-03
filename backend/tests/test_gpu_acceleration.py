@@ -498,14 +498,14 @@ def test_docker_artifacts_contracts() -> None:
 async def test_gpu_benchmark_50_page_pdf(tmp_path: Path) -> None:
     """Benchmark ingestion throughput and VRAM envelope (<= 8 GB) on a 52-page document."""
     import time
-    import pymupdf as fitz
     from src.ingestion.worker import IngestionOrchestrator
+    from tests.pdf_test_utils import PdfTestBuilder
 
     # Generate synthetic 52-page PDF
     pdf_path = tmp_path / "benchmark_52_pages.pdf"
-    doc = fitz.open()
+    builder = PdfTestBuilder()
     for page_idx in range(1, 53):
-        page = doc.new_page(width=595, height=842)
+        page = builder.new_page(width=595, height=842)
         text = (
             f"Section {page_idx}: Enterprise Architecture & Data Ingestion Specification\n\n"
             f"This is page {page_idx} of 52 in the comprehensive technical benchmark document. "
@@ -518,8 +518,7 @@ async def test_gpu_benchmark_50_page_pdf(tmp_path: Path) -> None:
             "- Target VRAM ceiling: <= 8192 MB (RTX 2000 Ada envelope)\n"
         )
         page.insert_text((50, 72), text, fontsize=11)
-    doc.save(str(pdf_path))
-    doc.close()
+    builder.save(pdf_path)
 
     assert pdf_path.is_file()
 

@@ -145,7 +145,7 @@ class RuntimeBootstrapService:
         )
 
     def verify_python_runtime(self, python_exe: Path | None = None) -> RuntimeCheckResult:
-        """Verify that `torch`, `onnxruntime`, `pymupdf`, `pandas`, `cv2`, and `laya` load cleanly."""
+        """Verify that `torch`, `onnxruntime`, `pypdfium2`, `pandas`, `cv2`, `laya`, and `cryptography` load cleanly."""
         return verify_python_runtime(
             self.paths,
             self.config,

@@ -3,8 +3,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pymupdf as fitz
-
 from src.ingestion.engineering.ce_matrix_grid import (
     _build_ce_effect_columns,
     _collect_note_refs_from_texts,
@@ -37,6 +35,7 @@ from src.ingestion.engineering.models import (
     PageExtractionResult,
 )
 from src.ingestion.engineering.profiler import extract_legend_context, profile_pdf_page
+from src.ingestion.pdf_adapter import PdfPageView, ensure_page_view
 
 __all__ = [
     "_build_ce_cause_rows",
@@ -57,7 +56,7 @@ __all__ = [
 
 
 def extract_rotated_ce_matrix(
-    page: fitz.Page,
+    page: PdfPageView,
     page_number: int,
     legend_context: LegendContext | None = None,
     *,
@@ -65,6 +64,7 @@ def extract_rotated_ce_matrix(
     metrics: dict[str, Any] | None = None,
 ) -> PageExtractionResult:
     """Reconstruct bidirectional Cause->Effect and Effect<-Cause records from rotated C&E sheets."""
+    page = ensure_page_view(page)
     if metrics is None:
         _, metrics = profile_pdf_page(page)
     text_dict = _get_visual_text_dict(page)

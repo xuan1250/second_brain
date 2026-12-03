@@ -405,18 +405,19 @@ async def test_mid_batch_worker_recycling(
 
 
 def test_inspect_pdf_fast_path_heuristic(tmp_path: Path):
-    """Verify PyMuPDF fast-path heuristic identifies digital text vs scanned/heavy layout and handles errors."""
-    import pymupdf
+    """Verify PDFium fast-path heuristic identifies digital text vs scanned/heavy layout and handles errors."""
     from src.ingestion.parser import inspect_pdf_fast_path
+    from tests.pdf_test_utils import PdfTestBuilder
 
     # 1. Clean digital text PDF (> 120 chars/page, 0 images)
     digital_pdf = tmp_path / "digital.pdf"
-    doc = pymupdf.open()
-    page = doc.new_page()
-    rect = pymupdf.Rect(50, 50, 500, 700)
-    page.insert_textbox(rect, ("Second Brain batch ingestion test digital content. " * 5 + "\n") * 5)
-    doc.save(str(digital_pdf))
-    doc.close()
+    builder = PdfTestBuilder()
+    page = builder.new_page()
+    page.insert_textbox(
+        (50, 50, 500, 700),
+        ("Second Brain batch ingestion test digital content. " * 5 + "\n") * 5,
+    )
+    builder.save(digital_pdf)
 
     is_fast, reason = inspect_pdf_fast_path(digital_pdf)
     assert is_fast is True
@@ -424,11 +425,10 @@ def test_inspect_pdf_fast_path_heuristic(tmp_path: Path):
 
     # 2. Scanned / sparse text PDF (< 120 chars/page)
     sparse_pdf = tmp_path / "sparse.pdf"
-    doc2 = pymupdf.open()
-    page2 = doc2.new_page()
+    builder2 = PdfTestBuilder()
+    page2 = builder2.new_page()
     page2.insert_text((72, 72), "Minimal")
-    doc2.save(str(sparse_pdf))
-    doc2.close()
+    builder2.save(sparse_pdf)
 
     is_fast2, reason2 = inspect_pdf_fast_path(sparse_pdf)
     assert is_fast2 is False
@@ -443,21 +443,22 @@ def test_inspect_pdf_fast_path_heuristic(tmp_path: Path):
 
 
 def test_document_parser_fast_path_routing(tmp_path: Path):
-    """Verify DocumentParserService routes digital PDFs to pymupdf4llm when prefer_pymupdf4llm is None (auto)."""
-    import pymupdf
+    """Verify DocumentParserService routes digital PDFs to pdfium_fast when prefer_fast_path is None (auto)."""
     from src.ingestion.parser import DocumentParserService
+    from tests.pdf_test_utils import PdfTestBuilder
 
     digital_pdf = tmp_path / "digital_router.pdf"
-    doc = pymupdf.open()
-    page = doc.new_page()
-    rect = pymupdf.Rect(50, 50, 500, 700)
-    page.insert_textbox(rect, ("Fast path qualification text for DocumentParserService routing test. " * 5 + "\n") * 5)
-    doc.save(str(digital_pdf))
-    doc.close()
+    builder = PdfTestBuilder()
+    page = builder.new_page()
+    page.insert_textbox(
+        (50, 50, 500, 700),
+        ("Fast path qualification text for DocumentParserService routing test. " * 5 + "\n") * 5,
+    )
+    builder.save(digital_pdf)
 
-    parser = DocumentParserService(data_dir=tmp_path / "data", prefer_pymupdf4llm=None)
+    parser = DocumentParserService(data_dir=tmp_path / "data", prefer_fast_path=None)
     res = parser.parse(digital_pdf)
-    assert res.extra_meta.get("engine") == "pymupdf4llm"
+    assert res.extra_meta.get("engine") == "pdfium_fast"
     assert res.page_count == 1
     assert "Fast path qualification text" in res.markdown
 
@@ -603,34 +604,30 @@ async def test_force_reparse_bypasses_checkpoint(
 
 
 def test_fast_path_heuristic_digital_vs_scanned(tmp_path: Path):
-    """Verify PyMuPDF fast-path heuristic correctly classifies digital text vs rasterized scanned PDFs."""
-    import pymupdf
+    """Verify PDFium fast-path heuristic correctly classifies digital text vs rasterized scanned PDFs."""
     from src.ingestion.parser import inspect_pdf_fast_path
+    from tests.pdf_test_utils import PdfTestBuilder
 
     # 1. Clean digital text PDF (> 120 chars/page, 0 images) -> fast path qualifies
     digital_pdf = tmp_path / "digital_text_fastpath.pdf"
-    doc_digital = pymupdf.open()
-    page_digital = doc_digital.new_page()
-    rect = pymupdf.Rect(50, 50, 500, 700)
+    builder_digital = PdfTestBuilder()
+    page_digital = builder_digital.new_page()
     page_digital.insert_textbox(
-        rect,
+        (50, 50, 500, 700),
         ("Second Brain fast-path qualification digital text sample with dense characters. " * 4 + "\n") * 5,
     )
-    doc_digital.save(str(digital_pdf))
-    doc_digital.close()
+    builder_digital.save(digital_pdf)
 
     is_fast_digital, reason_digital = inspect_pdf_fast_path(digital_pdf)
     assert is_fast_digital is True
     assert "digital_text" in reason_digital
 
-    # 2. Rasterized image PDF (embedded pixmap, 0 characters) -> fast path rejects
+    # 2. Rasterized image PDF (embedded bitmap, 0 characters) -> fast path rejects
     raster_pdf = tmp_path / "rasterized_scan_fastpath.pdf"
-    doc_raster = pymupdf.open()
-    page_raster = doc_raster.new_page()
-    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 100, 100), 0)
-    page_raster.insert_image(pymupdf.Rect(50, 50, 200, 200), pixmap=pix)
-    doc_raster.save(str(raster_pdf))
-    doc_raster.close()
+    builder_raster = PdfTestBuilder()
+    page_raster = builder_raster.new_page()
+    page_raster.insert_solid_image((50, 50, 200, 200), width_px=100, height_px=100)
+    builder_raster.save(raster_pdf)
 
     is_fast_raster, reason_raster = inspect_pdf_fast_path(raster_pdf)
     assert is_fast_raster is False

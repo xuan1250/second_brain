@@ -5,8 +5,6 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-import pymupdf as fitz
-
 from src.ingestion.engineering.ce_matrix import extract_rotated_ce_matrix
 from src.ingestion.engineering.geometry import _get_visual_text_lines
 from src.ingestion.engineering.logic_diagram import extract_cad_logic_sheet
@@ -18,6 +16,7 @@ from src.ingestion.engineering.profiler import (
     profile_pdf_page,
 )
 from src.ingestion.engineering.schedule import extract_coord_grid_schedule
+from src.ingestion.pdf_adapter import open_pdf
 
 
 def extract_engineering_pdf(
@@ -27,8 +26,7 @@ def extract_engineering_pdf(
 ) -> dict[str, Any] | None:
     """Profile all PDF pages; return None for pure prose PDFs, else canonical engineering profile."""
     path = Path(file_path)
-    doc = fitz.open(str(path))
-    try:
+    with open_pdf(path) as doc:
         page_count = len(doc)
         if page_count == 0:
             return None
@@ -103,5 +101,3 @@ def extract_engineering_pdf(
                 "records": [asdict(r) for r in all_records],
             },
         }
-    finally:
-        doc.close()

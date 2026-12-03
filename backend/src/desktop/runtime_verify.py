@@ -17,7 +17,7 @@ _RUNTIME_PROBE_SCRIPT = (
     "import importlib, json\n"
     "import torch\n"
     "import onnxruntime as ort\n"
-    "for mod in ('pymupdf', 'fitz', 'pandas', 'cv2', 'laya'):\n"
+    "for mod in ('pypdfium2', 'pandas', 'cv2', 'laya', 'cryptography'):\n"
     "    importlib.import_module(mod)\n"
     "print(json.dumps({\n"
     "    'torch_version': getattr(torch, '__version__', None),\n"
@@ -175,7 +175,7 @@ def verify_python_runtime(
     capture_fn: Callable[..., subprocess.CompletedProcess[str]] | None = None,
     command_runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> RuntimeCheckResult:
-    """Verify that `torch`, `onnxruntime`, `pymupdf`, `pandas`, `cv2`, and `laya` load cleanly."""
+    """Verify that `torch`, `onnxruntime`, `pypdfium2`, `pandas`, `cv2`, `laya`, and `cryptography` load cleanly."""
     target_py = (
         Path(python_exe)
         if python_exe is not None

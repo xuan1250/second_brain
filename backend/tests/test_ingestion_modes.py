@@ -1,15 +1,16 @@
 """Integration and unit tests for User-Controlled Ingestion Modes (Phase 4).
 
 Verifies:
-1. prefer_fast_path=True forces PyMuPDF on complex layout.
+1. prefer_fast_path=True forces PDFium fast path on complex layout.
 2. prefer_fast_path=False forces Docling on simple digital text PDF.
 3. prefer_fast_path=None executes 5ms preflight probe heuristic (Auto mode).
-4. Duplicate upload with prefer_fast_path=False on existing pymupdf4llm doc triggers re-parse upgrade (duplicate=False, 202 ACCEPTED).
+4. Duplicate upload with prefer_fast_path=False on existing pdfium_fast/pymupdf4llm doc triggers re-parse upgrade (duplicate=False, 202 ACCEPTED).
 5. Duplicate upload with prefer_fast_path=True on existing docling doc is protected from downgrade (duplicate=True, 200 OK).
 6. Explicit downgrade via retry with force_reparse=True and prefer_fast_path=True succeeds.
 7. Qdrant vector purge removes stale chunk points upon re-parsing (zero orphan chunk points).
 8. Checkpoint invalidation occurs when cached engine mismatches requested mode.
 9. Failover attribution records engine_fallback_reason on mock Docling crash.
+10. Legacy pymupdf4llm checkpoint and DB row backward compatibility.
 """
 from __future__ import annotations
 
@@ -20,8 +21,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-import pymupdf
 import pytest
+from tests.pdf_test_utils import PdfTestBuilder
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 from qdrant_client import models as qmodels
@@ -49,8 +50,8 @@ STUB_DIM = 32
 @pytest.fixture
 def sample_pdf_bytes() -> bytes:
     """Simple digital text PDF (>120 chars, 0 images) that qualifies for fast path under preflight probe."""
-    doc = pymupdf.open()
-    page = doc.new_page()
+    builder = PdfTestBuilder()
+    page = builder.new_page()
     page.insert_text((72, 72), "1. Executive Summary", fontsize=16)
     page.insert_text(
         (72, 110),
@@ -59,24 +60,18 @@ def sample_pdf_bytes() -> bytes:
         "The digital transformation initiatives launched in fiscal year 2025 have delivered consistent operational efficiencies.",
         fontsize=11,
     )
-    pdf_bytes = doc.tobytes()
-    doc.close()
-    return pdf_bytes
+    return builder.to_bytes()
 
 
 @pytest.fixture
 def complex_pdf_bytes() -> bytes:
     """Complex layout PDF with multiple images and minimal text that fails fast-path heuristic."""
-    doc = pymupdf.open()
-    page = doc.new_page()
+    builder = PdfTestBuilder()
+    page = builder.new_page()
     page.insert_text((72, 72), "Fig. 1 Layout Overview", fontsize=10)
-    pix = pymupdf.Pixmap(pymupdf.csRGB, (0, 0, 10, 10), False)
-    img_bytes = pix.tobytes("png")
     for i in range(3):
-        page.insert_image(pymupdf.Rect(50, 50 + i * 30, 80, 80 + i * 30), stream=img_bytes)
-    pdf_bytes = doc.tobytes()
-    doc.close()
-    return pdf_bytes
+        page.insert_solid_image((50, 50 + i * 30, 80, 80 + i * 30), width_px=10, height_px=10)
+    return builder.to_bytes()
 
 
 @pytest.fixture
@@ -96,6 +91,7 @@ async def modes_client(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("QDRANT_URL", ":memory:")
     monkeypatch.setenv("INGESTION_USE_PROCESS_POOL", "false")
     monkeypatch.delenv("PREFER_PYMUPDF4LLM", raising=False)
+    monkeypatch.delenv("PREFER_FAST_PDF", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
 
     get_settings.cache_clear()
@@ -151,10 +147,10 @@ def _mock_docling_success(file_path: Path, file_type: str = "pdf"):
 
 
 @pytest.mark.asyncio
-async def test_prefer_fast_path_true_forces_pymupdf_on_complex_layout(
+async def test_prefer_fast_path_true_forces_pdfium_on_complex_layout(
     modes_client, complex_pdf_bytes
 ):
-    """1. prefer_fast_path=True forces PyMuPDF on complex/scanned layout."""
+    """1. prefer_fast_path=True forces PDFium fast path on complex/scanned layout."""
     client, _ = modes_client
 
     # Verify complex layout would normally fail fast-path probe
@@ -177,7 +173,7 @@ async def test_prefer_fast_path_true_forces_pymupdf_on_complex_layout(
 
     final = await _wait_for_document_ready(client, doc_id)
     assert final["status"] == "ready"
-    assert final["parsing_engine"] == "pymupdf4llm"
+    assert final["parsing_engine"] == "pdfium_fast"
     assert final["engine_fallback_reason"] is None
 
 
@@ -223,7 +219,7 @@ async def test_prefer_fast_path_none_executes_probe_heuristic(
     """3. prefer_fast_path=None executes 5ms preflight probe heuristic (Auto mode)."""
     client, _ = modes_client
 
-    # Digital text PDF -> probe classifies as digital_text -> PyMuPDF
+    # Digital text PDF -> probe classifies as digital_text -> pdfium_fast
     resp_digital = await client.post(
         "/api/v1/documents/upload",
         files={"file": ("auto_digital.pdf", io.BytesIO(sample_pdf_bytes), "application/pdf")},
@@ -232,7 +228,7 @@ async def test_prefer_fast_path_none_executes_probe_heuristic(
     doc_id_digital = resp_digital.json()["id"]
     final_digital = await _wait_for_document_ready(client, doc_id_digital)
     assert final_digital["status"] == "ready"
-    assert final_digital["parsing_engine"] == "pymupdf4llm"
+    assert final_digital["parsing_engine"] == "pdfium_fast"
 
     # Complex layout PDF -> probe classifies as heavy_layout -> Docling
     with patch.object(
@@ -260,7 +256,7 @@ async def test_duplicate_upload_mode_upgrade_and_downgrade_protection(
     """
     client, _ = modes_client
 
-    # Step 1: Upload with fast path (PyMuPDF)
+    # Step 1: Upload with fast path (PDFium)
     resp1 = await client.post(
         "/api/v1/documents/upload?prefer_fast_path=true",
         files={"file": ("sample.pdf", io.BytesIO(sample_pdf_bytes), "application/pdf")},
@@ -268,7 +264,7 @@ async def test_duplicate_upload_mode_upgrade_and_downgrade_protection(
     assert resp1.status_code == 202
     doc_id = resp1.json()["id"]
     final1 = await _wait_for_document_ready(client, doc_id)
-    assert final1["parsing_engine"] == "pymupdf4llm"
+    assert final1["parsing_engine"] == "pdfium_fast"
 
     # Step 2: Re-upload identical file requesting GPU upgrade (prefer_fast_path=False)
     with patch.object(
@@ -309,7 +305,7 @@ async def test_duplicate_upload_mode_upgrade_and_downgrade_protection(
 
     final_retry = await _wait_for_document_ready(client, doc_id)
     assert final_retry["status"] == "ready"
-    assert final_retry["parsing_engine"] == "pymupdf4llm"
+    assert final_retry["parsing_engine"] == "pdfium_fast"
 
 
 @pytest.mark.asyncio
@@ -357,7 +353,7 @@ async def test_qdrant_vector_purge_removes_stale_chunks_on_reparse(
     assert len(pts1) == 3
     initial_point_ids = {p.id for p in pts1}
 
-    # 2. Re-parse downgrade via retry to Fast CPU PyMuPDF (which only produces 1 chunk)
+    # 2. Re-parse downgrade via retry to Fast CPU PDFium (which only produces 1 chunk)
     resp_retry = await client.post(
         f"/api/v1/documents/{doc_id}/retry?force_reparse=true&prefer_fast_path=true"
     )
@@ -365,7 +361,7 @@ async def test_qdrant_vector_purge_removes_stale_chunks_on_reparse(
 
     final2 = await _wait_for_document_ready(client, doc_id)
     assert final2["status"] == "ready"
-    assert final2["parsing_engine"] == "pymupdf4llm"
+    assert final2["parsing_engine"] == "pdfium_fast"
     assert final2["chunk_count"] == 1
 
     # Record updated points in Qdrant (should now only be 1 point)
@@ -405,45 +401,44 @@ def test_checkpoint_invalidation_on_engine_mismatch(tmp_path: Path):
 
     # Create dummy PDF
     pdf_path = tmp_path / "test_mismatch.pdf"
-    doc = pymupdf.open()
-    doc.new_page().insert_text((72, 72), "Sample Content")
-    doc.save(str(pdf_path))
-    doc.close()
+    builder = PdfTestBuilder()
+    builder.new_page().insert_text((72, 72), "Sample Content")
+    builder.save(pdf_path)
 
     sha = compute_sha256(pdf_path)
 
-    # Pre-seed cache with pymupdf4llm engine
+    # Pre-seed cache with pdfium_fast engine
     checkpoint_payload = {
         "sha256": sha,
         "filename": pdf_path.name,
         "file_type": "pdf",
         "page_count": 1,
         "docling_document": None,
-        "extra_meta": {"engine": "pymupdf4llm"},
+        "extra_meta": {"engine": "pdfium_fast"},
     }
     (parsed_dir / f"{sha}.json").write_text(json.dumps(checkpoint_payload), encoding="utf-8")
-    (markdown_dir / f"{sha}.md").write_text("# PyMuPDF Text", encoding="utf-8")
+    (markdown_dir / f"{sha}.md").write_text("# PDFium Fast Text", encoding="utf-8")
 
     parser = DocumentParserService(data_dir=data_dir)
 
-    # 1. Reading with prefer_fallback=True hits the cache
-    res1 = parser.parse(pdf_path, use_pymupdf_fallback=True)
+    # 1. Reading with use_fast_fallback=True hits the cache
+    res1 = parser.parse(pdf_path, use_fast_fallback=True)
     assert res1.from_cache is True
-    assert res1.extra_meta["engine"] == "pymupdf4llm"
+    assert res1.extra_meta["engine"] == "pdfium_fast"
 
-    # 2. Reading with prefer_fallback=False detects mismatch (cached is pymupdf4llm, wanted docling)
+    # 2. Reading with use_fast_fallback=False detects mismatch (cached is pdfium_fast, wanted docling)
     with patch.object(
         DocumentParserService, "_parse_with_docling", side_effect=_mock_docling_success
     ) as mock_dl:
-        res2 = parser.parse(pdf_path, use_pymupdf_fallback=False)
+        res2 = parser.parse(pdf_path, use_fast_fallback=False)
         assert res2.from_cache is False
         assert res2.extra_meta["engine"] == "docling"
         assert mock_dl.called
 
-    # 3. Now cache holds docling. Reading with prefer_fallback=True detects mismatch again
-    res3 = parser.parse(pdf_path, use_pymupdf_fallback=True)
+    # 3. Now cache holds docling. Reading with use_fast_fallback=True detects mismatch again
+    res3 = parser.parse(pdf_path, use_fast_fallback=True)
     assert res3.from_cache is False
-    assert res3.extra_meta["engine"] == "pymupdf4llm"
+    assert res3.extra_meta["engine"] == "pdfium_fast"
 
 
 @pytest.mark.asyncio
@@ -466,11 +461,11 @@ async def test_failover_attribution_records_engine_fallback_reason(modes_client,
 
         final = await _wait_for_document_ready(client, doc_id)
         assert final["status"] == "ready"
-        assert final["parsing_engine"] == "pymupdf4llm"
+        assert final["parsing_engine"] == "pdfium_fast"
         assert final["engine_fallback_reason"] is not None
         assert "Docling GPU failed" in final["engine_fallback_reason"]
         assert "CUDA out of memory" in final["engine_fallback_reason"]
-        assert "fell back to PyMuPDF CPU" in final["engine_fallback_reason"]
+        assert "fell back to PDFium CPU" in final["engine_fallback_reason"]
 
 
 @pytest.mark.asyncio
@@ -483,7 +478,7 @@ async def test_duplicate_upload_upgrade_concurrency_cas_coalesces_in_flight(
     """
     client, _ = modes_client
 
-    # 1. Upload initial document with prefer_fast_path=True -> pymupdf4llm
+    # 1. Upload initial document with prefer_fast_path=True -> pdfium_fast
     resp1 = await client.post(
         "/api/v1/documents/upload?prefer_fast_path=true",
         files={"file": ("sample_cas.pdf", io.BytesIO(sample_pdf_bytes), "application/pdf")},
@@ -491,7 +486,7 @@ async def test_duplicate_upload_upgrade_concurrency_cas_coalesces_in_flight(
     assert resp1.status_code == 202
     doc_id = resp1.json()["id"]
     final1 = await _wait_for_document_ready(client, doc_id)
-    assert final1["parsing_engine"] == "pymupdf4llm"
+    assert final1["parsing_engine"] == "pdfium_fast"
     assert final1["status"] == "ready"
 
     # 2. Simulate document actively processing ('parsing')
@@ -565,8 +560,8 @@ async def test_auto_mode_docling_failover_records_fallback_reason(
 ):
     """11. Auto-Mode Docling Fallback Attribution:
     In Auto mode (no prefer_fast_path), a complex layout PDF fails the fast-path probe,
-    attempts Docling GPU, and on mock failure falls back to PyMuPDF CPU, recording
-    'Auto Docling failed (...); fell back to PyMuPDF CPU' in extra['engine_fallback_reason']
+    attempts Docling GPU, and on mock failure falls back to PDFium CPU, recording
+    'Auto Docling failed (...); fell back to PDFium CPU' in extra['engine_fallback_reason']
     and persisting to Document.engine_fallback_reason column and status API.
     """
     client, _ = modes_client
@@ -587,11 +582,11 @@ async def test_auto_mode_docling_failover_records_fallback_reason(
 
         final = await _wait_for_document_ready(client, doc_id)
         assert final["status"] == "ready"
-        assert final["parsing_engine"] == "pymupdf4llm"
+        assert final["parsing_engine"] == "pdfium_fast"
         assert final["engine_fallback_reason"] is not None
         assert final["engine_fallback_reason"].startswith("Auto Docling failed")
         assert "Auto Docling timeout / engine failure" in final["engine_fallback_reason"]
-        assert "fell back to PyMuPDF CPU" in final["engine_fallback_reason"]
+        assert "fell back to PDFium CPU" in final["engine_fallback_reason"]
 
         # Directly verify DB column persistence
         factory = client.app.state.session_factory
@@ -600,4 +595,97 @@ async def test_auto_mode_docling_failover_records_fallback_reason(
             assert doc is not None
             assert doc.engine_fallback_reason is not None
             assert doc.engine_fallback_reason.startswith("Auto Docling failed")
-            assert "fell back to PyMuPDF CPU" in doc.engine_fallback_reason
+            assert "fell back to PDFium CPU" in doc.engine_fallback_reason
+
+
+@pytest.mark.asyncio
+async def test_legacy_pymupdf4llm_checkpoint_and_db_backward_compatibility(
+    modes_client, sample_pdf_bytes
+):
+    """12. Legacy 'pymupdf4llm' checkpoints and Document rows reuse cache under prefer_fast_path=True
+    and upgrade cleanly to Docling when duplicate-uploaded with prefer_fast_path=False.
+    """
+    import hashlib
+
+    client, data_dir = modes_client
+    sha = hashlib.sha256(sample_pdf_bytes).hexdigest()
+
+    raw_dir = data_dir / "raw"
+    parsed_dir = data_dir / "parsed"
+    markdown_dir = data_dir / "markdown"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    parsed_dir.mkdir(parents=True, exist_ok=True)
+    markdown_dir.mkdir(parents=True, exist_ok=True)
+
+    raw_pdf = raw_dir / f"{sha}.pdf"
+    raw_pdf.write_bytes(sample_pdf_bytes)
+    (parsed_dir / f"{sha}.json").write_text(
+        json.dumps(
+            {
+                "sha256": sha,
+                "filename": "legacy.pdf",
+                "file_type": "pdf",
+                "page_count": 1,
+                "docling_document": None,
+                "extra_meta": {"engine": "pymupdf4llm"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (markdown_dir / f"{sha}.md").write_text("# Legacy Fast Parse\n\nCached body.", encoding="utf-8")
+
+    # (a) Parser cache lookup under prefer_fast_path=True reuses legacy checkpoint without re-parsing
+    parser = DocumentParserService(data_dir=data_dir)
+    cached_res = parser.parse(raw_pdf, use_fast_fallback=True)
+    assert cached_res.from_cache is True
+    assert cached_res.extra_meta["engine"] == "pymupdf4llm"
+
+    # Seed legacy Document row in SQLite
+    factory = client.app.state.session_factory
+    async with factory() as session:
+        legacy_doc = Document(
+            filename="legacy.pdf",
+            file_type="pdf",
+            sha256=sha,
+            size_bytes=len(sample_pdf_bytes),
+            page_count=1,
+            chunk_count=1,
+            status="ready",
+            parsing_engine="pymupdf4llm",
+        )
+        session.add(legacy_doc)
+        await session.commit()
+        await session.refresh(legacy_doc)
+        doc_id = legacy_doc.id
+
+    # Duplicate upload with prefer_fast_path=True reuses legacy row cleanly (HTTP 200, duplicate=True)
+    with patch.object(DocumentParserService, "parse") as mock_parse:
+        resp_dup = await client.post(
+            "/api/v1/documents/upload?prefer_fast_path=true",
+            files={"file": ("legacy.pdf", io.BytesIO(sample_pdf_bytes), "application/pdf")},
+        )
+        assert resp_dup.status_code == 200
+        dup_data = resp_dup.json()
+        assert dup_data["id"] == doc_id
+        assert dup_data["duplicate"] is True
+        assert dup_data["parsing_engine"] == "pymupdf4llm"
+        mock_parse.assert_not_called()
+
+    # (b) Duplicate upload with prefer_fast_path=False triggers upgrade to Docling (HTTP 202, duplicate=False)
+    with patch.object(
+        DocumentParserService, "_parse_with_docling", side_effect=_mock_docling_success
+    ) as mock_dl:
+        resp_up = await client.post(
+            "/api/v1/documents/upload?prefer_fast_path=false",
+            files={"file": ("legacy.pdf", io.BytesIO(sample_pdf_bytes), "application/pdf")},
+        )
+        assert resp_up.status_code == 202
+        up_data = resp_up.json()
+        assert up_data["id"] == doc_id
+        assert up_data["duplicate"] is False
+        assert up_data["status"] == "queued"
+
+        final_up = await _wait_for_document_ready(client, doc_id)
+        assert final_up["status"] == "ready"
+        assert final_up["parsing_engine"] == "docling"
+        assert mock_dl.called

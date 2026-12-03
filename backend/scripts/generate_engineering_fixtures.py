@@ -8,9 +8,14 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Iterable, Sequence
+import sys
+from typing import Sequence
 
-import pymupdf as fitz
+_BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(_BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_DIR))
+
+from tests.pdf_test_utils import PdfTestBuilder, PdfTestPageBuilder, slice_pdf_pages
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "engineering"
 
@@ -74,15 +79,15 @@ _STROKE_GLYPHS: dict[str, list[list[tuple[float, float]]]] = {
 }
 
 
-def _draw_cad_frame(page: fitz.Page, title_lines: Sequence[str], doc_no: str) -> None:
+def _draw_cad_frame(page: PdfTestPageBuilder, title_lines: Sequence[str], doc_no: str) -> None:
     """Draw outer CAD border and bottom-right title block using individual vector primitives."""
     w, h = page.rect.width, page.rect.height
-    page.draw_rect(fitz.Rect(20, 20, w - 20, h - 20), color=(0, 0, 0), width=1.4)
-    page.draw_rect(fitz.Rect(28, 28, w - 28, h - 28), color=(0, 0, 0), width=0.8)
+    page.draw_rect((20, 20, w - 20, h - 20), color=(0, 0, 0), width=1.4)
+    page.draw_rect((28, 28, w - 28, h - 28), color=(0, 0, 0), width=0.8)
 
     # Bottom-right CAD title block
     tb_x0, tb_y0, tb_x1, tb_y1 = w - 390, h - 108, w - 28, h - 28
-    page.draw_rect(fitz.Rect(tb_x0, tb_y0, tb_x1, tb_y1), color=(0, 0, 0), width=1.0)
+    page.draw_rect((tb_x0, tb_y0, tb_x1, tb_y1), color=(0, 0, 0), width=1.0)
     page.draw_line((tb_x0, tb_y0 + 28), (tb_x1, tb_y0 + 28), color=(0, 0, 0), width=0.7)
     page.draw_line((tb_x0, tb_y0 + 54), (tb_x1, tb_y0 + 54), color=(0, 0, 0), width=0.7)
     page.draw_line((tb_x0 + 185, tb_y0 + 54), (tb_x0 + 185, tb_y1), color=(0, 0, 0), width=0.7)
@@ -98,11 +103,11 @@ def _draw_cad_frame(page: fitz.Page, title_lines: Sequence[str], doc_no: str) ->
 
 def build_cabinet_wiring_pdf(out_path: Path) -> Path:
     """Build 1-page landscape 1190x842 CABINET WIRING DRAWING (>160 vector lines, >=10 cols, 18 rows)."""
-    doc = fitz.open()
-    page = doc.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
+    builder = PdfTestBuilder()
+    page = builder.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
 
     # Top title banner
-    page.draw_rect(fitz.Rect(40, 36, 1150, 86), color=(0, 0, 0), width=1.0)
+    page.draw_rect((40, 36, 1150, 86), color=(0, 0, 0), width=1.0)
     page.insert_text((52, 62), "CABINET WIRING DRAWING - LNG-CCR-DCS-MC01 (FS12 / RS31)", fontsize=13, fontname="helv")
     page.insert_text((880, 62), "SHEET 2 OF 12 | REV 04", fontsize=10, fontname="helv")
 
@@ -152,28 +157,25 @@ def build_cabinet_wiring_pdf(out_path: Path) -> Path:
 
     # Draw header cells individually (>160 drawings across table)
     for col_name, cx0, cx1 in columns:
-        page.draw_rect(fitz.Rect(cx0, header_y0, cx1, header_y0 + header_h), color=(0, 0, 0), width=0.9)
+        page.draw_rect((cx0, header_y0, cx1, header_y0 + header_h), color=(0, 0, 0), width=0.9)
         page.insert_text((cx0 + 5, header_y0 + 18), col_name, fontsize=8.5, fontname="helv")
 
     for r_idx, row_vals in enumerate(rows):
         ry0 = header_y0 + header_h + r_idx * row_h
         ry1 = ry0 + row_h
         for (_, cx0, cx1), val in zip(columns, row_vals):
-            page.draw_rect(fitz.Rect(cx0, ry0, cx1, ry1), color=(0, 0, 0), width=0.55)
+            page.draw_rect((cx0, ry0, cx1, ry1), color=(0, 0, 0), width=0.55)
             page.insert_text((cx0 + 5, ry0 + 18), val, fontsize=8.5, fontname="helv")
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(str(out_path), garbage=4, deflate=True)
-    doc.close()
-    return out_path
+    return builder.save(out_path)
 
 
 def build_process_ce_chart_pdf(out_path: Path) -> Path:
     """Build 2-page landscape 1190x842 Process Cause & Effect Chart (Page 1 Legend, Page 2 Matrix)."""
-    doc = fitz.open()
+    builder = PdfTestBuilder()
 
     # Page 1: document_legend_notes
-    p1 = doc.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
+    p1 = builder.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
     _draw_cad_frame(
         p1,
         ["PROCESS CAUSE AND EFFECT CHART - LEGEND AND NOTES", "LNG TERMINAL SAFETY SYSTEMS", "PAGE 1 OF 2"],
@@ -192,8 +194,8 @@ def build_process_ce_chart_pdf(out_path: Path) -> Path:
     ]
     for idx, (sym, desc) in enumerate(legend_rows):
         y0 = 135 + idx * 32
-        p1.draw_rect(fitz.Rect(50, y0, 110, y0 + 28), color=(0, 0, 0), width=0.8)
-        p1.draw_rect(fitz.Rect(110, y0, 560, y0 + 28), color=(0, 0, 0), width=0.8)
+        p1.draw_rect((50, y0, 110, y0 + 28), color=(0, 0, 0), width=0.8)
+        p1.draw_rect((110, y0, 560, y0 + 28), color=(0, 0, 0), width=0.8)
         p1.insert_text((74, y0 + 19), sym, fontsize=10, fontname="helv")
         p1.insert_text((124, y0 + 19), f"{sym} = {desc}", fontsize=10, fontname="helv")
 
@@ -205,11 +207,11 @@ def build_process_ce_chart_pdf(out_path: Path) -> Path:
     ]
     for idx, note_text in enumerate(notes):
         ny = 370 + idx * 34
-        p1.draw_rect(fitz.Rect(50, ny - 18, 1080, ny + 10), color=(0, 0, 0), width=0.6)
+        p1.draw_rect((50, ny - 18, 1080, ny + 10), color=(0, 0, 0), width=0.6)
         p1.insert_text((60, ny), note_text, fontsize=10, fontname="helv")
 
     # Page 2: matrix_rotated_headers
-    p2 = doc.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
+    p2 = builder.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
     _draw_cad_frame(
         p2,
         ["PROCESS CAUSE AND EFFECT CHART - MATRIX", "ESD / FGS / PSD INTERLOCKS", "PAGE 2 OF 2"],
@@ -285,7 +287,7 @@ def build_process_ce_chart_pdf(out_path: Path) -> Path:
     # Draw rotated Effect headers (dir=(0, -1)); vertical sub-segments avoid overlap while staying on one x per column
     for ecol in effect_cols:
         cx = ecol["x_center"]
-        p2.draw_rect(fitz.Rect(cx - col_half_w, header_top, cx + col_half_w, header_bottom), color=(0, 0, 0), width=0.8)
+        p2.draw_rect((cx - col_half_w, header_top, cx + col_half_w, header_bottom), color=(0, 0, 0), width=0.8)
         # Horizontal sub-band ticks in header column
         for tick_y in (128.0, 215.0, 278.0, 322.0):
             p2.draw_line((cx - col_half_w, tick_y), (cx + col_half_w, tick_y), color=(0, 0, 0), width=0.45)
@@ -300,7 +302,7 @@ def build_process_ce_chart_pdf(out_path: Path) -> Path:
 
     # Left cause header row right above body rows (y=322..350)
     for cname, cx0, cx1 in cause_cols:
-        p2.draw_rect(fitz.Rect(cx0, 322.0, cx1, header_bottom), color=(0, 0, 0), width=0.8)
+        p2.draw_rect((cx0, 322.0, cx1, header_bottom), color=(0, 0, 0), width=0.8)
         p2.insert_text((cx0 + 4, 340.0), cname, fontsize=8.0, fontname="helv")
 
     cause_rows = [
@@ -369,7 +371,7 @@ def build_process_ce_chart_pdf(out_path: Path) -> Path:
             crow["note"],
         ]
         for (_, cx0, cx1), val in zip(cause_cols, left_vals):
-            p2.draw_rect(fitz.Rect(cx0, y0, cx1, y1), color=(0, 0, 0), width=0.6)
+            p2.draw_rect((cx0, y0, cx1, y1), color=(0, 0, 0), width=0.6)
             if isinstance(val, list):
                 p2.insert_text((cx0 + 4, yc - 2), val[0], fontsize=8.0, fontname="helv")
                 p2.insert_text((cx0 + 4, yc + 9), val[1], fontsize=8.0, fontname="helv")
@@ -378,7 +380,7 @@ def build_process_ce_chart_pdf(out_path: Path) -> Path:
 
         for col_idx, ecol in enumerate(effect_cols):
             cx = ecol["x_center"]
-            p2.draw_rect(fitz.Rect(cx - col_half_w, y0, cx + col_half_w, y1), color=(0, 0, 0), width=0.6)
+            p2.draw_rect((cx - col_half_w, y0, cx + col_half_w, y1), color=(0, 0, 0), width=0.6)
             mark = crow["marks"].get(col_idx)
             if mark:
                 p2.insert_text((cx - 3, yc + 4), mark, fontsize=10.5, fontname="helv")
@@ -387,28 +389,25 @@ def build_process_ce_chart_pdf(out_path: Path) -> Path:
     for extra_col in range(6, 10):
         ex0 = 960.0 + (extra_col - 6) * 45.0
         ex1 = ex0 + 45.0
-        p2.draw_rect(fitz.Rect(ex0, header_top, ex1, header_bottom), color=(0, 0, 0), width=0.5)
+        p2.draw_rect((ex0, header_top, ex1, header_bottom), color=(0, 0, 0), width=0.5)
         for crow in cause_rows:
             yc = crow["y_center"]
-            p2.draw_rect(fitz.Rect(ex0, yc - row_half_h, ex1, yc + row_half_h), color=(0, 0, 0), width=0.45)
+            p2.draw_rect((ex0, yc - row_half_h, ex1, yc + row_half_h), color=(0, 0, 0), width=0.45)
 
     for extra_row in range(4):
         ey0 = 650.0 + extra_row * 22.0
         ey1 = ey0 + 22.0
         for _, cx0, cx1 in cause_cols:
-            p2.draw_rect(fitz.Rect(cx0, ey0, cx1, ey1), color=(0, 0, 0), width=0.45)
+            p2.draw_rect((cx0, ey0, cx1, ey1), color=(0, 0, 0), width=0.45)
         for ecol in effect_cols:
             cx = ecol["x_center"]
-            p2.draw_rect(fitz.Rect(cx - col_half_w, ey0, cx + col_half_w, ey1), color=(0, 0, 0), width=0.45)
+            p2.draw_rect((cx - col_half_w, ey0, cx + col_half_w, ey1), color=(0, 0, 0), width=0.45)
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(str(out_path), garbage=4, deflate=True)
-    doc.close()
-    return out_path
+    return builder.save(out_path)
 
 
 def _draw_logic_page(
-    page: fitz.Page,
+    page: PdfTestPageBuilder,
     *,
     pou_title: str,
     cross_ref: str,
@@ -422,7 +421,7 @@ def _draw_logic_page(
     _draw_cad_frame(page, ["ESD LOGIC DIAGRAM", pou_title, sheet_label], doc_no)
 
     # Header bar
-    page.draw_rect(fitz.Rect(40, 36, 1150, 82), color=(0, 0, 0), width=1.0)
+    page.draw_rect((40, 36, 1150, 82), color=(0, 0, 0), width=1.0)
     page.insert_text((54, 64), f"{pou_title}   {cross_ref}", fontsize=13.5, fontname="helv")
     page.insert_text((920, 64), "ESD LOGIC DIAGRAM", fontsize=11, fontname="helv")
 
@@ -439,7 +438,7 @@ def _draw_logic_page(
     for idx, inp in enumerate(inputs):
         y = 160.0 + idx * 96.0
         input_ys.append(y)
-        page.draw_rect(fitz.Rect(64, y - 18, 280, y + 18), color=(0, 0, 0), width=0.9)
+        page.draw_rect((64, y - 18, 280, y + 18), color=(0, 0, 0), width=0.9)
         page.insert_text((74, y + 4), inp, fontsize=10, fontname="helv")
         # Stepped bus wiring lines toward first gate column
         page.draw_line((280, y), (350, y), color=(0, 0, 0), width=0.9)
@@ -449,7 +448,7 @@ def _draw_logic_page(
 
     # Central FBD gate blocks
     for gate_name, bx, by in blocks:
-        page.draw_rect(fitz.Rect(bx, by, bx + 115, by + 90), color=(0, 0, 0), width=1.1)
+        page.draw_rect((bx, by, bx + 115, by + 90), color=(0, 0, 0), width=1.1)
         page.draw_line((bx, by + 26), (bx + 115, by + 26), color=(0, 0, 0), width=0.7)
         page.insert_text((bx + 36, by + 18), gate_name, fontsize=11, fontname="helv")
         for pin in range(3):
@@ -468,7 +467,7 @@ def _draw_logic_page(
     # Right output terminals
     for idx, out in enumerate(outputs):
         y = 240.0 + idx * 140.0
-        page.draw_rect(fitz.Rect(910, y - 20, 1130, y + 20), color=(0, 0, 0), width=0.9)
+        page.draw_rect((910, y - 20, 1130, y + 20), color=(0, 0, 0), width=0.9)
         page.insert_text((922, y + 4), out, fontsize=10, fontname="helv")
         page.draw_line((820, y), (910, y), color=(0, 0, 0), width=0.9)
         page.draw_line((820, 320.0), (820, y), color=(0, 0, 0), width=0.7)
@@ -484,9 +483,9 @@ def _draw_logic_page(
 
 def build_esds_logic_pdf(out_path: Path) -> Path:
     """Build 2-page landscape 1190x842 ESDS Logic Diagram PDF (>160 vector lines/page)."""
-    doc = fitz.open()
+    builder = PdfTestBuilder()
 
-    p1 = doc.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
+    p1 = builder.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
     _draw_logic_page(
         p1,
         pou_title="1.1. LTRCV_12",
@@ -512,7 +511,7 @@ def build_esds_logic_pdf(out_path: Path) -> Path:
         sheet_label="PAGE 8",
     )
 
-    p2 = doc.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
+    p2 = builder.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
     _draw_logic_page(
         p2,
         pou_title="1.18. MAIN_07",
@@ -536,14 +535,11 @@ def build_esds_logic_pdf(out_path: Path) -> Path:
         sheet_label="PAGE 51",
     )
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(str(out_path), garbage=4, deflate=True)
-    doc.close()
-    return out_path
+    return builder.save(out_path)
 
 
 def _draw_stroke_text(
-    page: fitz.Page,
+    page: PdfTestPageBuilder,
     x: float,
     y: float,
     text: str,
@@ -565,11 +561,8 @@ def _draw_stroke_text(
             cursor_x += char_w + spacing
             continue
         for poly in strokes:
-            shape = page.new_shape()
             pts = [(cursor_x + px * char_w, y + py * char_h) for px, py in poly]
-            shape.draw_polyline(pts)
-            shape.finish(color=(0, 0, 0), width=stroke_w, lineCap=1, lineJoin=1, closePath=False)
-            shape.commit()
+            page.draw_polyline(pts, width=stroke_w, color=(0, 0, 0), close=False, line_cap=1, line_join=1)
             drawn += 1
         cursor_x += char_w + spacing
     return drawn
@@ -577,16 +570,16 @@ def _draw_stroke_text(
 
 def build_lv_swgr_logic_pdf(out_path: Path) -> Path:
     """Build 1-page landscape 1190x842 exploded-SHX CAD drawing (words==0, drawings>350)."""
-    doc = fitz.open()
-    page = doc.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
+    builder = PdfTestBuilder()
+    page = builder.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
 
     # CAD border frames (zero text objects!)
-    page.draw_rect(fitz.Rect(20, 20, PAGE_WIDTH - 20, PAGE_HEIGHT - 20), color=(0, 0, 0), width=1.6)
-    page.draw_rect(fitz.Rect(28, 28, PAGE_WIDTH - 28, PAGE_HEIGHT - 28), color=(0, 0, 0), width=0.9)
+    page.draw_rect((20, 20, PAGE_WIDTH - 20, PAGE_HEIGHT - 20), color=(0, 0, 0), width=1.6)
+    page.draw_rect((28, 28, PAGE_WIDTH - 28, PAGE_HEIGHT - 28), color=(0, 0, 0), width=0.9)
 
     # Bottom-right title block outline
     tb_x0, tb_y0, tb_x1, tb_y1 = PAGE_WIDTH - 420, PAGE_HEIGHT - 135, PAGE_WIDTH - 28, PAGE_HEIGHT - 28
-    page.draw_rect(fitz.Rect(tb_x0, tb_y0, tb_x1, tb_y1), color=(0, 0, 0), width=1.2)
+    page.draw_rect((tb_x0, tb_y0, tb_x1, tb_y1), color=(0, 0, 0), width=1.2)
     page.draw_line((tb_x0, tb_y0 + 58), (tb_x1, tb_y0 + 58), color=(0, 0, 0), width=0.8)
 
     # Switchgear 400V Bus A line and breaker schematic geometry
@@ -598,7 +591,7 @@ def build_lv_swgr_logic_pdf(out_path: Path) -> Path:
         bx = 160.0 + bay_idx * 170.0
         page.draw_line((bx, 130), (bx, 240), color=(0, 0, 0), width=1.4)
         # Breaker box & cross contact
-        page.draw_rect(fitz.Rect(bx - 22, 240, bx + 22, 290), color=(0, 0, 0), width=1.2)
+        page.draw_rect((bx - 22, 240, bx + 22, 290), color=(0, 0, 0), width=1.2)
         page.draw_line((bx - 12, 252), (bx + 12, 278), color=(0, 0, 0), width=1.1)
         page.draw_line((bx - 12, 278), (bx + 12, 252), color=(0, 0, 0), width=1.1)
         page.draw_line((bx, 290), (bx, 395), color=(0, 0, 0), width=1.2)
@@ -622,35 +615,14 @@ def build_lv_swgr_logic_pdf(out_path: Path) -> Path:
     _draw_stroke_text(page, 700, 175, "CB-401", char_w=20, char_h=34, spacing=9, stroke_w=3.0)
 
     # Bottom-left tile: TRIP COIL (placed cleanly at y=468 inside bottom-left tile)
-    page.draw_rect(fitz.Rect(80, 456, 390, 524), color=(1, 1, 1), fill=(1, 1, 1))
-    page.draw_rect(fitz.Rect(80, 456, 390, 524), color=(0, 0, 0), width=1.0)
+    page.draw_rect((80, 456, 390, 524), color=(1, 1, 1), fill=(1, 1, 1))
+    page.draw_rect((80, 456, 390, 524), color=(0, 0, 0), width=1.0)
     _draw_stroke_text(page, 98, 472, "TRIP COIL", char_w=19, char_h=34, spacing=8, stroke_w=3.0)
 
     # Bottom-right title block: LV SWGR LOGIC
     _draw_stroke_text(page, tb_x0 + 22, tb_y0 + 13, "LV SWGR LOGIC", char_w=17, char_h=30, spacing=8, stroke_w=2.8)
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(str(out_path), garbage=4, deflate=True)
-    doc.close()
-    return out_path
-
-
-def slice_pdf_pages(source_pdf: Path, out_path: Path, zero_based_pages: Iterable[int]) -> Path:
-    """Deterministically slice specific 0-based pages from a source PDF using fitz.open + insert_pdf."""
-    src = fitz.open(str(source_pdf))
-    dst = fitz.open()
-    try:
-        for pno in zero_based_pages:
-            if 0 <= pno < len(src):
-                dst.insert_pdf(src, from_page=pno, to_page=pno)
-        if len(dst) == 0:
-            raise ValueError(f"No valid pages {list(zero_based_pages)} in {source_pdf} (len={len(src)})")
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        dst.save(str(out_path), garbage=4, deflate=True)
-    finally:
-        dst.close()
-        src.close()
-    return out_path
+    return builder.save(out_path)
 
 
 def _find_matching_source(source_dir: Path, keywords: Sequence[str]) -> Path | None:

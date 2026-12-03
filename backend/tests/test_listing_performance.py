@@ -59,6 +59,7 @@ async def benchmark_client(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("QDRANT_URL", ":memory:")
     monkeypatch.setenv("INGESTION_USE_PROCESS_POOL", "false")
     monkeypatch.delenv("PREFER_PYMUPDF4LLM", raising=False)
+    monkeypatch.delenv("PREFER_FAST_PDF", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
 
     get_settings.cache_clear()
@@ -82,8 +83,8 @@ async def benchmark_client(tmp_path: Path, monkeypatch):
         doc_id = f"bench_doc_{i:03d}"
         sha = f"{i:03d}" + "a" * 61
         is_docling = (i % 2 == 0)
-        engine_name = "docling" if is_docling else "pymupdf4llm"
-        fallback_reason = None if is_docling else "Docling GPU failed (CUDA OOM); fell back to PyMuPDF CPU"
+        engine_name = "docling" if is_docling else "pdfium_fast"
+        fallback_reason = None if is_docling else "Docling GPU failed (CUDA OOM); fell back to PDFium CPU"
 
         doc = Document(
             id=doc_id,
@@ -201,23 +202,23 @@ async def test_listing_performance_and_zero_disk_io(benchmark_client):
     assert len(items) == 100
 
     docling_count = 0
-    pymupdf_count = 0
+    fast_pdf_count = 0
     fallback_count = 0
 
     for item in items:
         engine = item.get("parsing_engine")
         fallback = item.get("engine_fallback_reason")
-        assert engine in ("docling", "pymupdf4llm"), f"Unexpected engine: {engine}"
+        assert engine in ("docling", "pdfium_fast"), f"Unexpected engine: {engine}"
         if engine == "docling":
             docling_count += 1
             assert fallback is None
         else:
-            pymupdf_count += 1
-            assert fallback == "Docling GPU failed (CUDA OOM); fell back to PyMuPDF CPU"
+            fast_pdf_count += 1
+            assert fallback == "Docling GPU failed (CUDA OOM); fell back to PDFium CPU"
             fallback_count += 1
 
     assert docling_count == 50
-    assert pymupdf_count == 50
+    assert fast_pdf_count == 50
     assert fallback_count == 50
 
     # 5. Verify listing latency: median response time is < 20ms

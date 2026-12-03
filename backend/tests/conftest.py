@@ -9,8 +9,8 @@ import docx
 import openpyxl
 import pptx
 from pptx.util import Inches
-import pymupdf
 import pytest
+from tests.pdf_test_utils import PdfTestBuilder
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -70,10 +70,10 @@ class DeterministicStubRanker:
 
 def generate_sample_pdf(target_path: Path) -> Path:
     """Create a deterministic 2-page PDF with headings, bullet lists, and a structured table."""
-    doc = pymupdf.open()
+    builder = PdfTestBuilder()
 
     # Page 1: Executive Summary + Bullet List + Table
-    p1 = doc.new_page(width=612, height=792)
+    p1 = builder.new_page(width=612, height=792)
     p1.insert_text((54, 60), "# 1. Q3 2025 Financial Overview", fontsize=16)
     p1.insert_text(
         (54, 90),
@@ -97,7 +97,7 @@ def generate_sample_pdf(target_path: Path) -> Path:
         fontsize=10,
     )
 
-    # Draw grid table + pipe rows so both Docling TableFormer and pymupdf4llm emit Markdown table pipes
+    # Draw grid table + pipe rows so both Docling TableFormer and pdfium_fast emit Markdown table pipes
     table_top = 210
     row_height = 24
     col_widths = [180, 120, 120]
@@ -112,8 +112,7 @@ def generate_sample_pdf(target_path: Path) -> Path:
         x_cursor = 54
         for c_idx, cell_value in enumerate(row):
             w = col_widths[c_idx]
-            rect = pymupdf.Rect(x_cursor, y0, x_cursor + w, y1)
-            p1.draw_rect(rect, color=(0, 0, 0), width=0.75)
+            p1.draw_rect((x_cursor, y0, x_cursor + w, y1), color=(0, 0, 0), width=0.75)
             p1.insert_text((x_cursor + 6, y0 + 16), cell_value, fontsize=10)
             x_cursor += w
 
@@ -124,7 +123,7 @@ def generate_sample_pdf(target_path: Path) -> Path:
     )
 
     # Page 2: Risk Factors & Outlook
-    p2 = doc.new_page(width=612, height=792)
+    p2 = builder.new_page(width=612, height=792)
     p2.insert_text((54, 60), "# 2. Strategic Outlook & Risk Factors", fontsize=16)
     p2.insert_text(
         (54, 92),
@@ -137,9 +136,7 @@ def generate_sample_pdf(target_path: Path) -> Path:
         fontsize=10,
     )
 
-    doc.save(str(target_path))
-    doc.close()
-    return target_path
+    return builder.save(target_path)
 
 
 def generate_sample_docx(target_path: Path) -> Path:
@@ -343,7 +340,7 @@ async def e2e_api_client(
     monkeypatch.setenv("FRONTEND_DIST_DIR", str(dist_dir))
     monkeypatch.setenv("QDRANT_URL", ":memory:")
     monkeypatch.setenv("INGESTION_USE_PROCESS_POOL", "false")
-    monkeypatch.setenv("PREFER_PYMUPDF4LLM", "true")
+    monkeypatch.setenv("PREFER_FAST_PDF", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-e2e-offline-key")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-e2e-offline-key")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-ds-e2e-offline-key")

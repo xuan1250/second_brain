@@ -17,20 +17,20 @@ from typing import Any
 
 import docx
 from httpx import AsyncClient
-import pymupdf
 import pytest
 from qdrant_client import AsyncQdrantClient
 
 from src.ingestion.worker import IngestionOrchestrator
 from src.rag.retriever import HybridRetriever
+from tests.pdf_test_utils import PdfTestBuilder
 
 pytest_plugins = ["tests.conftest"]
 
 
 def _create_digital_pdf(target_path: Path, index: int) -> bytes:
     """Deterministic digital text PDF (> 120 chars/page, 0 images) for fast-path routing."""
-    doc = pymupdf.open()
-    page = doc.new_page(width=612, height=792)
+    builder = PdfTestBuilder()
+    page = builder.new_page(width=612, height=792)
     heading = f"# Chapter {index}: High-Throughput Batch Ingestion Resilience"
     body = (
         f"In section {index}, we explore high-throughput streaming pipelines, "
@@ -38,9 +38,8 @@ def _create_digital_pdf(target_path: Path, index: int) -> bytes:
         f"Testing concurrency stress with synthetic document workloads guarantees zero orphan vectors.\n"
         f"Continuous operation under stress verifies self-healing worker pool mechanics and auto-recovery.\n"
     ) * 4
-    page.insert_textbox(pymupdf.Rect(54, 54, 550, 720), f"{heading}\n\n{body}")
-    doc.save(str(target_path))
-    doc.close()
+    page.insert_textbox((54, 54, 550, 720), f"{heading}\n\n{body}")
+    builder.save(target_path)
     return target_path.read_bytes()
 
 

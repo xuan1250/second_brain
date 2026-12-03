@@ -7,12 +7,10 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Sequence
 
-import numpy as np
-import pymupdf as fitz
-
 from src.ingestion.engineering.models import EngineeringPageRecord, PageExtractionResult
 from src.ingestion.engineering.patterns import _extract_record_tags
 from src.ingestion.engineering.profiler import profile_pdf_page
+from src.ingestion.pdf_adapter import PdfPageView, ensure_page_view
 
 logger = logging.getLogger(__name__)
 
@@ -192,21 +190,21 @@ def _normalize_ocr_output(raw_output: Any) -> list[tuple[list[float], str, float
 
 
 def extract_exploded_cad_ocr(
-    page: fitz.Page,
+    page: PdfPageView,
     page_number: int,
     ocr_engine: Any | None = None,
     *,
     metrics: dict[str, Any] | None = None,
 ) -> PageExtractionResult:
     """Run CPU 2x2 overlapping tiled OCR (+ title-block crop) on exploded-SHX CAD pages."""
+    pv = ensure_page_view(page)
     if metrics is None:
-        _, metrics = profile_pdf_page(page)
-    width_pt = float(page.rect.width)
-    height_pt = float(page.rect.height)
+        _, metrics = profile_pdf_page(pv)
+    width_pt = float(pv.rect.width)
+    height_pt = float(pv.rect.height)
 
     render_dpi = compute_safe_ocr_dpi(width_pt, height_pt, target_dpi=300, min_dpi=150, max_edge_px=4800)
-    pix = page.get_pixmap(dpi=render_dpi, colorspace=fitz.csRGB, alpha=False)
-    img_arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+    img_arr = pv.render_rgb(render_dpi)
     img_h, img_w = img_arr.shape[:2]
 
     ox = int(img_w * 0.075)

@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pymupdf as fitz
 import pytest
 from qdrant_client import AsyncQdrantClient
 from sqlalchemy import select

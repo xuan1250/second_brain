@@ -7,8 +7,8 @@ from pathlib import Path
 import docx
 import openpyxl
 import pptx
-import pymupdf
 import pytest
+from tests.pdf_test_utils import PdfTestBuilder
 from qdrant_client import AsyncQdrantClient
 from sqlalchemy import select
 
@@ -103,9 +103,9 @@ def sample_xlsx(tmp_path: Path) -> Path:
 @pytest.fixture
 def sample_pdf(tmp_path: Path) -> Path:
     path = tmp_path / "financial_report.pdf"
-    doc = pymupdf.open()
+    builder = PdfTestBuilder()
 
-    p1 = doc.new_page()
+    p1 = builder.new_page()
     p1.insert_text((72, 72), "1. Financial Overview", fontsize=16)
     p1.insert_text(
         (72, 110),
@@ -113,7 +113,7 @@ def sample_pdf(tmp_path: Path) -> Path:
         fontsize=11,
     )
 
-    p2 = doc.new_page()
+    p2 = builder.new_page()
     p2.insert_text((72, 72), "2. Risk Factors", fontsize=16)
     p2.insert_text(
         (72, 110),
@@ -121,9 +121,7 @@ def sample_pdf(tmp_path: Path) -> Path:
         fontsize=11,
     )
 
-    doc.save(str(path))
-    doc.close()
-    return path
+    return builder.save(path)
 
 
 def test_parse_docx_and_cache(tmp_path: Path, sample_docx: Path):
@@ -193,9 +191,9 @@ def test_parse_xlsx_windowed_headers_and_schema(tmp_path: Path, sample_xlsx: Pat
         assert "| RowID | Department | Region | AllocatedUSD |" in tc.child_text
 
 
-def test_parse_pdf_pymupdf4llm_fallback_and_page_numbers(tmp_path: Path, sample_pdf: Path):
+def test_parse_pdf_fast_cpu_fallback_and_page_numbers(tmp_path: Path, sample_pdf: Path):
     data_dir = tmp_path / "data"
-    parser = DocumentParserService(data_dir=data_dir, prefer_pymupdf4llm=True)
+    parser = DocumentParserService(data_dir=data_dir, prefer_fast_path=True)
     res = parser.parse(sample_pdf)
 
     assert res.file_type == "pdf"

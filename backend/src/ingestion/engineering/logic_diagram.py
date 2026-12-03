@@ -4,8 +4,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-import pymupdf as fitz
-
 from src.ingestion.engineering.geometry import (
     _bbox_mid_x,
     _bbox_mid_y,
@@ -21,15 +19,17 @@ from src.ingestion.engineering.patterns import (
     _extract_record_tags,
 )
 from src.ingestion.engineering.profiler import profile_pdf_page
+from src.ingestion.pdf_adapter import PdfPageView, ensure_page_view
 
 
 def extract_cad_logic_sheet(
-    page: fitz.Page,
+    page: PdfPageView,
     page_number: int,
     *,
     metrics: dict[str, Any] | None = None,
 ) -> PageExtractionResult:
     """Group POU title, cross-references, inputs (From), logic blocks, and outputs (To) on CAD logic sheets."""
+    page = ensure_page_view(page)
     if metrics is None:
         _, metrics = profile_pdf_page(page)
     text_dict = _get_visual_text_dict(page)

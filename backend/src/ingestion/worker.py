@@ -18,7 +18,7 @@ from src.db.repository import get_document_by_sha
 from src.db.session import get_session_factory
 from src.ingestion.chunker import ChunkPayload, HierarchicalChunker
 from src.ingestion.classifier import RecommendedDomainProfile
-from src.ingestion.constants import is_engine_mode_upgrade, resolve_prefer_pymupdf4llm
+from src.ingestion.constants import is_engine_mode_upgrade, resolve_prefer_fast_path
 from src.ingestion.indexer import BaseEmbedder, SparseEncoder, release_cuda_cache
 from src.ingestion.orchestrator.db_state import _now, update_ingestion_state
 from src.ingestion.orchestrator.pool import WorkerPoolMixin
@@ -42,24 +42,29 @@ def _worker_parse_task(
     sha256: str,
     filename: str,
     force_reparse: bool = False,
-    prefer_pymupdf4llm: bool | None = None,
+    prefer_fast_path: bool | None = None,
     excel_window_rows: int = 50,
     max_upload_size_mb: int = 100,
     device: str = "auto",
+    *,
+    prefer_pymupdf4llm: bool | None = None,
 ) -> tuple[ParseResult, int]:
     """Top-level picklable worker function for document parsing in spawned process."""
     global _WORKER_PARSER
     t0 = time.perf_counter()
+    effective_prefer = (
+        prefer_fast_path if prefer_fast_path is not None else prefer_pymupdf4llm
+    )
     if (
         _WORKER_PARSER is None
         or str(_WORKER_PARSER.data_dir) != data_dir_str
         or _WORKER_PARSER.excel_window_rows != excel_window_rows
-        or _WORKER_PARSER.prefer_pymupdf4llm != prefer_pymupdf4llm
+        or _WORKER_PARSER.prefer_fast_path != effective_prefer
         or _WORKER_PARSER.device != device
     ):
         _WORKER_PARSER = DocumentParserService(
             data_dir=Path(data_dir_str),
-            prefer_pymupdf4llm=prefer_pymupdf4llm,
+            prefer_fast_path=effective_prefer,
             excel_window_rows=excel_window_rows,
             max_upload_size_mb=max_upload_size_mb,
             device=device,
@@ -69,7 +74,7 @@ def _worker_parse_task(
         sha256=sha256,
         filename=filename,
         force_reparse=force_reparse,
-        use_pymupdf_fallback=prefer_pymupdf4llm,
+        use_fast_fallback=effective_prefer,
     )
     elapsed_ms = max(1, int((time.perf_counter() - t0) * 1000))
     return result, elapsed_ms
@@ -111,7 +116,7 @@ class IngestionOrchestrator(WorkerPoolMixin):
         collection: str | None = None,
         max_workers: int | None = None,
         use_process_pool: bool = True,
-        prefer_pymupdf4llm: bool | None = None,
+        prefer_fast_path: bool | None = None,
         excel_window_rows: int = 50,
         child_max_tokens: int | None = None,
         parent_max_tokens: int | None = None,
@@ -119,6 +124,8 @@ class IngestionOrchestrator(WorkerPoolMixin):
         worker_idle_timeout_sec: float | None = None,
         worker_max_tasks: int | None = None,
         clear_cuda_cache: bool | None = None,
+        *,
+        prefer_pymupdf4llm: bool | None = None,
     ) -> None:
         settings = get_settings()
         self.session_factory = session_factory or get_session_factory()
@@ -133,7 +140,10 @@ class IngestionOrchestrator(WorkerPoolMixin):
         self.max_upload_size_mb = settings.ingestion.max_upload_size_mb
         self.use_process_pool = use_process_pool
         self.device = (device or settings.ingestion.device or "auto").strip().lower()
-        self.prefer_pymupdf4llm: bool | None = resolve_prefer_pymupdf4llm(prefer_pymupdf4llm)
+        effective_prefer = (
+            prefer_fast_path if prefer_fast_path is not None else prefer_pymupdf4llm
+        )
+        self.prefer_fast_path: bool | None = resolve_prefer_fast_path(effective_prefer)
         self.excel_window_rows = excel_window_rows
         self.child_max_tokens = child_max_tokens or settings.chunking.child_max_tokens
         self.parent_max_tokens = parent_max_tokens or settings.chunking.parent_max_tokens
@@ -155,6 +165,14 @@ class IngestionOrchestrator(WorkerPoolMixin):
         )
 
         self._init_pool_state()
+
+    @property
+    def prefer_pymupdf4llm(self) -> bool | None:
+        return self.prefer_fast_path
+
+    @prefer_pymupdf4llm.setter
+    def prefer_pymupdf4llm(self, value: bool | None) -> None:
+        self.prefer_fast_path = value
 
     async def __aenter__(self) -> IngestionOrchestrator:
         return self
@@ -196,10 +214,14 @@ class IngestionOrchestrator(WorkerPoolMixin):
         *,
         filename: str | None = None,
         force_reparse: bool = False,
+        prefer_fast_path: bool | None = None,
         prefer_pymupdf4llm: bool | None = None,
         approval_mode: str = "auto_all",
     ) -> Document:
         """Ingest a file end-to-end with SHA-256 idempotency check and transactional stage tracking."""
+        effective_prefer = (
+            prefer_fast_path if prefer_fast_path is not None else prefer_pymupdf4llm
+        )
         src_path = Path(file_path)
         if not src_path.is_file():
             raise FileNotFoundError(f"Source file not found: {src_path}")
@@ -212,7 +234,7 @@ class IngestionOrchestrator(WorkerPoolMixin):
         async with self.session_factory() as session:
             existing = await get_document_by_sha(session, sha)
             if existing is not None and existing.status == "ready" and not force_reparse:
-                if not is_engine_mode_upgrade(existing.parsing_engine, prefer_pymupdf4llm):
+                if not is_engine_mode_upgrade(existing.parsing_engine, effective_prefer):
                     return existing
                 force_reparse = True
 
@@ -259,7 +281,7 @@ class IngestionOrchestrator(WorkerPoolMixin):
             job_id=job_id,
             raw_path=raw_dest,
             force_reparse=force_reparse,
-            prefer_pymupdf4llm=prefer_pymupdf4llm,
+            prefer_fast_path=effective_prefer,
             approval_mode=approval_mode,
         )
 
@@ -270,17 +292,21 @@ class IngestionOrchestrator(WorkerPoolMixin):
         raw_path: Path | None = None,
         *,
         force_reparse: bool = False,
+        prefer_fast_path: bool | None = None,
         prefer_pymupdf4llm: bool | None = None,
         approval_mode: str = "auto_all",
     ) -> tuple[Document, bool]:
         """Execute Stage 1 (parsing) and Stage 1b (classifying), pausing at awaiting_approval if not auto-approved."""
+        effective_prefer = (
+            prefer_fast_path if prefer_fast_path is not None else prefer_pymupdf4llm
+        )
         return await run_process_to_classification(
             self,
             doc_id=doc_id,
             job_id=job_id,
             raw_path=raw_path,
             force_reparse=force_reparse,
-            prefer_pymupdf4llm=prefer_pymupdf4llm,
+            prefer_fast_path=effective_prefer,
             approval_mode=approval_mode,
         )
 
@@ -306,17 +332,21 @@ class IngestionOrchestrator(WorkerPoolMixin):
         raw_path: Path | None = None,
         *,
         force_reparse: bool = False,
+        prefer_fast_path: bool | None = None,
         prefer_pymupdf4llm: bool | None = None,
         approval_mode: str = "auto_all",
     ) -> Document:
         """Backward-compatible wrapper executing parsing, classification, and auto-completing indexing when auto-approved."""
+        effective_prefer = (
+            prefer_fast_path if prefer_fast_path is not None else prefer_pymupdf4llm
+        )
         return await run_process_document(
             self,
             doc_id=doc_id,
             job_id=job_id,
             raw_path=raw_path,
             force_reparse=force_reparse,
-            prefer_pymupdf4llm=prefer_pymupdf4llm,
+            prefer_fast_path=effective_prefer,
             approval_mode=approval_mode,
         )
 

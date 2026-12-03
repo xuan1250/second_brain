@@ -43,11 +43,11 @@ def test_document_model_instantiation():
         filename="test3.pdf",
         file_type="pdf",
         sha256="c" * 64,
-        parsing_engine="pymupdf4llm",
-        engine_fallback_reason="Docling GPU failed (CUDA OOM); fell back to PyMuPDF CPU",
+        parsing_engine="pdfium_fast",
+        engine_fallback_reason="Docling GPU failed (CUDA OOM); fell back to PDFium CPU",
     )
-    assert doc_fallback.parsing_engine == "pymupdf4llm"
-    assert doc_fallback.engine_fallback_reason == "Docling GPU failed (CUDA OOM); fell back to PyMuPDF CPU"
+    assert doc_fallback.parsing_engine == "pdfium_fast"
+    assert doc_fallback.engine_fallback_reason == "Docling GPU failed (CUDA OOM); fell back to PDFium CPU"
 
 
 def test_document_response_serialization():
@@ -85,14 +85,29 @@ def test_document_response_serialization():
         sha256="e" * 64,
         size_bytes=2048,
         status="ready",
-        parsing_engine="pymupdf4llm",
+        parsing_engine="pdfium_fast",
         engine_fallback_reason="Fallback due to timeout",
         created_at=now,
         updated_at=now,
     )
     data_fallback = resp_fallback.model_dump()
-    assert data_fallback["parsing_engine"] == "pymupdf4llm"
+    assert data_fallback["parsing_engine"] == "pdfium_fast"
     assert data_fallback["engine_fallback_reason"] == "Fallback due to timeout"
+
+    # Legacy pre-migration parsing_engine value still serializes cleanly
+    resp_legacy = DocumentResponse(
+        id="doc_legacy",
+        filename="legacy.pdf",
+        file_type="pdf",
+        sha256="f" * 64,
+        size_bytes=1024,
+        status="ready",
+        parsing_engine="pymupdf4llm",
+        engine_fallback_reason=None,
+        created_at=now,
+        updated_at=now,
+    )
+    assert DocumentResponse.model_validate_json(resp_legacy.model_dump_json()).parsing_engine == "pymupdf4llm"
 
 
 async def test_init_db_migration_on_legacy_schema(tmp_path):
@@ -242,7 +257,7 @@ async def test_update_state_persists_parsing_attribution(tmp_path):
         progress=0.55,
         timings={"parsing_ms": 150},
         page_count=5,
-        parsing_engine="pymupdf4llm",
+        parsing_engine="pdfium_fast",
         engine_fallback_reason="Explicit fast-path chosen",
     )
 
@@ -250,7 +265,7 @@ async def test_update_state_persists_parsing_attribution(tmp_path):
         doc_check = await session.get(Document, doc_id)
         assert doc_check is not None
         assert doc_check.status == "chunking"
-        assert doc_check.parsing_engine == "pymupdf4llm"
+        assert doc_check.parsing_engine == "pdfium_fast"
         assert doc_check.engine_fallback_reason == "Explicit fast-path chosen"
 
     # Stage 3 (indexing) without passing parsing_engine -> existing attribution must not be overwritten
@@ -267,7 +282,7 @@ async def test_update_state_persists_parsing_attribution(tmp_path):
         doc_check2 = await session.get(Document, doc_id)
         assert doc_check2 is not None
         assert doc_check2.status == "indexing"
-        assert doc_check2.parsing_engine == "pymupdf4llm"
+        assert doc_check2.parsing_engine == "pdfium_fast"
         assert doc_check2.engine_fallback_reason == "Explicit fast-path chosen"
 
     # Stage 4 (ready)
@@ -281,7 +296,7 @@ async def test_update_state_persists_parsing_attribution(tmp_path):
         duration_ms=400,
         chunk_count=10,
         page_count=5,
-        parsing_engine="pymupdf4llm",
+        parsing_engine="pdfium_fast",
         engine_fallback_reason="Explicit fast-path chosen",
     )
 
@@ -289,7 +304,7 @@ async def test_update_state_persists_parsing_attribution(tmp_path):
         doc_check3 = await session.get(Document, doc_id)
         assert doc_check3 is not None
         assert doc_check3.status == "ready"
-        assert doc_check3.parsing_engine == "pymupdf4llm"
+        assert doc_check3.parsing_engine == "pdfium_fast"
         assert doc_check3.engine_fallback_reason == "Explicit fast-path chosen"
 
     await engine.dispose()

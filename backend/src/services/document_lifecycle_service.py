@@ -47,17 +47,22 @@ async def run_background_ingestion(
     job_id: str,
     raw_path: Path,
     force_reparse: bool = False,
-    prefer_pymupdf4llm: bool | None = None,
+    prefer_fast_path: bool | None = None,
     approval_mode: str = "review_all",
+    *,
+    prefer_pymupdf4llm: bool | None = None,
 ) -> None:
     """Execute document ingestion in the background; errors are recorded on the Document/Job rows."""
+    effective_prefer = (
+        prefer_fast_path if prefer_fast_path is not None else prefer_pymupdf4llm
+    )
     try:
         await orchestrator.process_document(
             doc_id=doc_id,
             job_id=job_id,
             raw_path=raw_path,
             force_reparse=force_reparse,
-            prefer_pymupdf4llm=prefer_pymupdf4llm,
+            prefer_fast_path=effective_prefer,
             approval_mode=approval_mode,
         )
     except Exception:
@@ -250,7 +255,7 @@ async def handle_document_uploads(
                 job_id=job.id,
                 raw_path=raw_dest,
                 force_reparse=True,
-                prefer_pymupdf4llm=prefer_fast_path,
+                prefer_fast_path=prefer_fast_path,
                 approval_mode=approval_mode,
             )
             results.append(build_document_response(existing, job, duplicate=False))
@@ -301,7 +306,7 @@ async def handle_document_uploads(
             doc_id=doc.id,
             job_id=job.id,
             raw_path=raw_dest,
-            prefer_pymupdf4llm=prefer_fast_path,
+            prefer_fast_path=prefer_fast_path,
             approval_mode=approval_mode,
         )
         results.append(build_document_response(doc, job, duplicate=False))
@@ -358,7 +363,7 @@ async def retry_document_ingestion(
         job_id=job.id,
         raw_path=raw_dest,
         force_reparse=force_reparse,
-        prefer_pymupdf4llm=prefer_fast_path,
+        prefer_fast_path=prefer_fast_path,
     )
     return build_document_response(doc, job)
 

@@ -1,10 +1,9 @@
-"""Rotation-compensated PyMuPDF extraction, 1D clustering, and vector grid geometry helpers."""
+"""Visual PDF extraction, 1D clustering, and vector grid geometry helpers."""
 from __future__ import annotations
 
-from functools import lru_cache
 from typing import Any, Sequence
 
-import pymupdf as fitz
+from src.ingestion.pdf_adapter import PdfPageView, VisualRect, ensure_page_view
 
 
 def _bbox_mid_x(bbox: Sequence[float]) -> float:
@@ -27,109 +26,27 @@ def _bbox_union(bboxes: Sequence[Sequence[float]]) -> list[float]:
     ]
 
 
-@lru_cache(maxsize=1)
-def _pymupdf_coords_need_rotation() -> bool:
-    """Detect whether PyMuPDF returns unrotated mediabox coords on rotated pages."""
-    probe = fitz.open()
-    try:
-        page = probe.new_page(width=100, height=200)
-        page.insert_text((20, 40), "A")
-        page.set_rotation(90)
-        words = page.get_text("words")
-        if not words:
-            return False
-        # Unrotated x remains ~20; visual rotated x moves near 200 - 40 = 160
-        return float(words[0][0]) < 80.0
-    finally:
-        probe.close()
+def _as_visual_rect(r: Any) -> VisualRect:
+    if isinstance(r, VisualRect):
+        return r
+    if hasattr(r, "x0") and hasattr(r, "y0") and hasattr(r, "x1") and hasattr(r, "y1"):
+        return VisualRect(float(r.x0), float(r.y0), float(r.x1), float(r.y1))
+    return VisualRect(float(r[0]), float(r[1]), float(r[2]), float(r[3]))
 
 
-def _page_needs_visual_rotation(page: fitz.Page) -> bool:
-    return bool(getattr(page, "rotation", 0) % 360) and _pymupdf_coords_need_rotation()
+def _get_visual_text_dict(page: PdfPageView) -> dict[str, Any]:
+    """Return nested block/line/span text dict in visual page.rect coordinate space."""
+    return ensure_page_view(page).get_visual_text_dict()
 
 
-def _transform_dir(direction: Sequence[float], rm: fitz.Matrix) -> tuple[float, float]:
-    dx = float(direction[0]) if len(direction) >= 1 else 1.0
-    dy = float(direction[1]) if len(direction) >= 2 else 0.0
-    return (float(rm.a) * dx + float(rm.c) * dy, float(rm.b) * dx + float(rm.d) * dy)
+def _get_visual_words(page: PdfPageView) -> list[tuple[Any, ...]]:
+    """Return word tuples normalized into visual page.rect coordinate space."""
+    return ensure_page_view(page).get_visual_words()
 
 
-def _get_visual_text_dict(page: fitz.Page) -> dict[str, Any]:
-    """Return page.get_text('dict') normalized into visual page.rect coordinate space."""
-    text_dict = page.get_text("dict")
-    if not _page_needs_visual_rotation(page):
-        return text_dict
-
-    rm = page.rotation_matrix
-    out_blocks: list[dict[str, Any]] = []
-    for block in text_dict.get("blocks", ()):
-        out_block = dict(block)
-        if "bbox" in block:
-            r = fitz.Rect(block["bbox"]) * rm
-            out_block["bbox"] = (float(r.x0), float(r.y0), float(r.x1), float(r.y1))
-        if "lines" in block:
-            out_lines: list[dict[str, Any]] = []
-            for line in block.get("lines", ()):
-                out_line = dict(line)
-                out_line["dir"] = _transform_dir(line.get("dir", (1.0, 0.0)), rm)
-                if "bbox" in line:
-                    lr = fitz.Rect(line["bbox"]) * rm
-                    out_line["bbox"] = (float(lr.x0), float(lr.y0), float(lr.x1), float(lr.y1))
-                out_spans: list[dict[str, Any]] = []
-                for span in line.get("spans", ()):
-                    out_span = dict(span)
-                    if "bbox" in span:
-                        sr = fitz.Rect(span["bbox"]) * rm
-                        out_span["bbox"] = (float(sr.x0), float(sr.y0), float(sr.x1), float(sr.y1))
-                    out_spans.append(out_span)
-                out_line["spans"] = out_spans
-                out_lines.append(out_line)
-            out_block["lines"] = out_lines
-        out_blocks.append(out_block)
-    return {**text_dict, "blocks": out_blocks}
-
-
-def _get_visual_words(page: fitz.Page) -> list[tuple[Any, ...]]:
-    """Return page.get_text('words') normalized into visual page.rect coordinate space."""
-    words = list(page.get_text("words"))
-    if not words or not _page_needs_visual_rotation(page):
-        return words
-
-    rm = page.rotation_matrix
-    transformed: list[tuple[Any, ...]] = []
-    for w in words:
-        r = fitz.Rect(float(w[0]), float(w[1]), float(w[2]), float(w[3])) * rm
-        transformed.append((float(r.x0), float(r.y0), float(r.x1), float(r.y1), *w[4:]))
-    return transformed
-
-
-def _get_visual_drawings(page: fitz.Page) -> list[dict[str, Any]]:
-    """Return page.get_drawings() normalized into visual page.rect coordinate space."""
-    drawings = list(page.get_drawings())
-    if not drawings or not _page_needs_visual_rotation(page):
-        return drawings
-
-    rm = page.rotation_matrix
-    transformed: list[dict[str, Any]] = []
-    for drw in drawings:
-        nd = dict(drw)
-        if drw.get("rect") is not None:
-            nd["rect"] = fitz.Rect(drw["rect"]) * rm
-        new_items: list[Any] = []
-        for item in drw.get("items", ()):
-            if not item:
-                new_items.append(item)
-                continue
-            op = item[0]
-            if op == "l" and len(item) >= 3:
-                new_items.append(("l", item[1] * rm, item[2] * rm, *item[3:]))
-            elif op == "re" and len(item) >= 2:
-                new_items.append(("re", fitz.Rect(item[1]) * rm, *item[2:]))
-            else:
-                new_items.append(item)
-        nd["items"] = new_items
-        transformed.append(nd)
-    return transformed
+def _get_visual_drawings(page: PdfPageView) -> list[dict[str, Any]]:
+    """Return vector drawings normalized into visual page.rect coordinate space."""
+    return ensure_page_view(page).get_visual_drawings()
 
 
 def _cluster_1d(values: Sequence[float], tol: float) -> list[list[int]]:
@@ -157,36 +74,9 @@ def _merge_close_coords(values: Sequence[float], tol: float = 2.0) -> list[float
     return sorted(merged)
 
 
-def _get_visual_text_lines(page: fitz.Page) -> str:
+def _get_visual_text_lines(page: PdfPageView) -> str:
     """Extract visually ordered readable text lines, compensating for rotated PDF pages."""
-    if not _page_needs_visual_rotation(page):
-        return page.get_text("text") or ""
-
-    text_dict = _get_visual_text_dict(page)
-    spans: list[dict[str, Any]] = []
-    for block in text_dict.get("blocks", ()):
-        for line in block.get("lines", ()):
-            direction = line.get("dir", (1.0, 0.0))
-            if abs(float(direction[1])) > 0.8 and abs(float(direction[0])) < 0.2:
-                continue
-            for span in line.get("spans", ()):
-                txt = (span.get("text") or "").strip()
-                if txt:
-                    spans.append({"text": txt, "bbox": span["bbox"]})
-
-    if not spans:
-        return page.get_text("text") or ""
-
-    y_mids = [_bbox_mid_y(s["bbox"]) for s in spans]
-    rows = sorted(
-        _cluster_1d(y_mids, tol=3.0),
-        key=lambda grp: sum(y_mids[i] for i in grp) / len(grp),
-    )
-    out_lines: list[str] = []
-    for grp in rows:
-        row_spans = sorted((spans[i] for i in grp), key=lambda s: float(s["bbox"][0]))
-        out_lines.append(" ".join(s["text"] for s in row_spans).strip())
-    return "\n".join(ln for ln in out_lines if ln)
+    return ensure_page_view(page).get_plain_text()
 
 
 def _collect_table_grid_geometry(
@@ -195,9 +85,10 @@ def _collect_table_grid_geometry(
     """Infer repeating vertical column boundaries and table y-range from PDF vector drawings."""
     v_candidates: list[float] = []
     h_candidates: list[float] = []
-    cell_rects: list[fitz.Rect] = []
+    cell_rects: list[VisualRect] = []
 
-    def _maybe_add_cell_rect(r: fitz.Rect) -> bool:
+    def _maybe_add_cell_rect(raw_rect: Any) -> bool:
+        r = _as_visual_rect(raw_rect)
         rw, rh = float(r.width), float(r.height)
         if rw <= 2.5 and rh >= 45.0:
             v_candidates.append((float(r.x0) + float(r.x1)) / 2.0)
@@ -319,7 +210,8 @@ def _extract_grid_segments(
     v_segs: list[tuple[float, float, float]] = []
     h_segs: list[tuple[float, float, float]] = []
 
-    def _add_rect_edges(r: fitz.Rect) -> None:
+    def _add_rect_edges(raw_rect: Any) -> None:
+        r = _as_visual_rect(raw_rect)
         rw, rh = float(r.width), float(r.height)
         x0, y0, x1, y1 = float(r.x0), float(r.y0), float(r.x1), float(r.y1)
         if rw <= 2.5 and rh >= 4.0:
@@ -335,7 +227,7 @@ def _extract_grid_segments(
     for drw in drawings:
         items = drw.get("items") or ()
         if not items and drw.get("rect") is not None:
-            _add_rect_edges(fitz.Rect(drw["rect"]))
+            _add_rect_edges(_as_visual_rect(drw["rect"]))
             continue
         for item in items:
             if not item:
@@ -350,7 +242,7 @@ def _extract_grid_segments(
                 elif abs(y1 - y2) <= 2.0 and abs(x1 - x2) >= 4.0:
                     h_segs.append(((y1 + y2) / 2.0, min(x1, x2), max(x1, x2)))
             elif op == "re" and len(item) >= 2:
-                _add_rect_edges(fitz.Rect(item[1]))
+                _add_rect_edges(_as_visual_rect(item[1]))
 
     return v_segs, h_segs
 
