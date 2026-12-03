@@ -1,0 +1,8 @@
+# Copy to .dev.vars for local `wrangler dev` (never commit .dev.vars)
+ED25519_PRIVATE_KEY_B64=replace-with-output-of-npm-run-keygen
+OUTBOX_ENCRYPTION_KEY_B64=replace-with-32-byte-base64url-aes-gcm-key
+ADMIN_API_KEY=replace-with-random-admin-bearer-token
+POLAR_WEBHOOK_SECRET=replace-with-polar-standard-webhooks-secret
+SEPAY_WEBHOOK_API_KEY=replace-with-sepay-apikey-secret
+RESEND_API_KEY=replace-with-resend-api-key
+POLAR_PRODUCT_MAP_JSON={"prod_monthly_id":"monthly","prod_yearly_id":"yearly","prod_perpetual_id":"perpetual"}

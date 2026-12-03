@@ -1,0 +1,25 @@
+name = "second-brain-license-server"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "second-brain-licenses"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+RESEND_FROM_EMAIL = "Second Brain <licenses@secondbrain.app>"
+DOWNLOAD_EXE_URL = "https://downloads.secondbrain.app/SecondBrain-Setup-x64.exe"
+INSTALLER_SHA256 = "0000000000000000000000000000000000000000000000000000000000000000"
+SEPAY_BANK_NAME = "MBBank"
+SEPAY_BANK_BIN = "970422"
+SEPAY_ACCOUNT_NUMBER = "0000000000"
+SEPAY_ACCOUNT_NAME = "SECOND BRAIN"
+SEPAY_MONTHLY_VND = "199000"
+SEPAY_YEARLY_VND = "1490000"
+SEPAY_PERPETUAL_VND = "2990000"
+POLAR_PRODUCT_MAP_JSON = "{}"

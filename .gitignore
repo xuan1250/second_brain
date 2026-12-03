@@ -18,6 +18,11 @@ frontend/.gitkeep
 build/
 dist/
 
+# License server local artifacts and secrets
+license-server/node_modules/
+license-server/.wrangler/
+license-server/.dev.vars
+
 # Internal development & AI agent process files (kept locally, excluded from public repo)
 .agentkit/
 .agents/
