@@ -104,18 +104,18 @@ Operators can select ingestion modes per upload batch in the web UI (`UploadDrop
 
 | Mode | UI Label | Target Engine | VRAM Profile | Typical Speed | Best Used For |
 |---|---|---|---|---|---|
-| **Auto** | `⚡ Auto (Recommended)` | Heuristic preflight: `engineering_cad` on CAD drawings/matrices; `pymupdf4llm` on digital text; `docling` on scanned/heavy layout | 0 MB for `engineering_cad` / `pymupdf4llm`; ~1.8 GB if routed to Docling GPU | 0.2s – 25s/doc | Mixed document batches; default balanced mode. |
+| **Auto** | `⚡ Auto (Recommended)` | Heuristic preflight: `engineering_cad` on CAD drawings/matrices; `pdfium_fast` (`pypdfium2`) on digital text; `docling` on scanned/heavy layout | 0 MB for `engineering_cad` / `pdfium_fast`; ~1.8 GB if routed to Docling GPU | 0.2s – 25s/doc | Mixed document batches; default balanced mode. |
 | **GPU Vision** | `🚀 GPU Vision` | `engineering_cad` on CAD drawings/matrices; `docling` + TableFormer + RapidOCR on CUDA otherwise | 0 MB for `engineering_cad`; **~1.8 GB VRAM** for Docling + OCR | 0.5s – 30s/doc | Complex tables, CAD drawings/matrices, scanned papers, diagrams. |
-| **Fast CPU** | `📄 Fast CPU` | `pymupdf4llm` (CPU only, explicit override) | **0 MB VRAM** (100% host CPU) | < 1s/doc | Digital text PDFs, novels, simple reports, or when preserving GPU VRAM for active local LLM inference. |
+| **Fast CPU** | `📄 Fast CPU` | `pdfium_fast` via `pypdfium2` (CPU only, explicit override) | **0 MB VRAM** (100% host CPU) | < 1s/doc | Digital text PDFs, novels, simple reports, or when preserving GPU VRAM for active local LLM inference. |
 
 ### Guidance on Mode Selection
 
-1. **Default to Auto (`⚡ Auto`)**: For standard multi-document uploads, the lightweight PyMuPDF preflight probe checks character density ($> 120$ chars/page), image count ($\le 2$ images/page), and CAD geometry signals (`rotated_spans >= 10`, `drawings > 150`, landscape CAD grids, or exploded-SHX `words < 30 & drawings > 300`), routing engineering CAD drawings cleanly to `engineering_cad` without invoking heavy Docling layout parsing.
+1. **Default to Auto (`⚡ Auto`)**: For standard multi-document uploads, the lightweight `pypdfium2` preflight probe checks character density ($> 120$ chars/page), image count ($\le 2$ images/page), and CAD geometry signals (`rotated_spans >= 10`, `drawings > 150`, landscape CAD grids, or exploded-SHX `words < 30 & drawings > 300`), routing engineering CAD drawings cleanly to `engineering_cad` without invoking heavy Docling layout parsing.
 2. **Engineering CAD Extraction & CPU RapidOCR Persistence**: `engineering_cad` handles coordinate-grid schedules, rotated Cause & Effect matrices, and CAD logic diagrams deterministically with **0 MB VRAM**, and runs 300-DPI tiled CPU `RapidOCR` for exploded-SHX CAD pages with models persisted under `./data/models/rapidocr` via `RAPIDOCR_MODEL_DIR`.
 3. **Select Fast CPU (`📄 Fast CPU`) During Heavy Local LLM Inference**: If hosting local LLMs (e.g. Ollama 8B models) close to the 8 GB VRAM limit, Fast CPU mode completely eliminates Docling GPU allocations (0 MB VRAM), avoiding CUDA out-of-memory contention.
 4. **Select GPU Vision (`🚀 GPU Vision`) for Critical Layout Fidelity**: For documents with financial balance sheets, complex tabular data, or scanned invoices, GPU Vision forces deep TableFormer and OCR analysis while still preserving `engineering_cad` routing on CAD sheets.
 5. **Post-Upload GPU Upgrades**: If a document was parsed with Fast CPU, operators can click **"Upgrade to GPU Vision"** in the Document Inspector header at any time to re-parse without losing the document ID or annotations (`engineering_cad` documents are already treated as high-fidelity and protected against accidental Fast CPU downgrade).
-6. **Auto Mode Failover Attribution**: If Docling layout parsing encounters an error or CUDA memory pressure in Auto mode, the engine gracefully falls back to PyMuPDF CPU and records the diagnostic cause into `Document.engine_fallback_reason`, visible directly in the UI and database.
+6. **Auto Mode Failover Attribution**: If Docling layout parsing encounters an error or CUDA memory pressure in Auto mode, the engine gracefully falls back to PDFium CPU (`pdfium_fast`) and records the diagnostic cause into `Document.engine_fallback_reason`, visible directly in the UI and database.
 7. **Concurrent Duplicate Uploads & Mode Upgrades**: Re-uploading an existing document requesting an upgrade while the file is already actively in-flight (`queued`, `parsing`, `chunking`, `indexing`) triggers an atomic database Compare-and-Swap (CAS) check, safely coalescing the request into the existing in-flight job without duplicate background tasks.
 
 ### Classification Approval Modes
@@ -189,7 +189,7 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
 
 ## Exposure model
 
-Both services publish on **`127.0.0.1` only** and the API has **no authentication**. This is deliberate for single-user local use (see [decision ledger](system-architecture.md#decision-ledger)). Do not change the port bindings to `0.0.0.0` or put the app behind a public proxy without first adding authentication — anyone who can reach port 8000 can upload and delete documents.
+In Docker Compose deployments, both services publish on **`127.0.0.1` only** and the API has **no authentication**. This is deliberate for single-user local use (see [decision ledger](system-architecture.md#decision-ledger)). Do not change the port bindings to `0.0.0.0` or put the app behind a public proxy without first adding authentication — anyone who can reach port 8000 can upload and delete documents. (Windows Desktop installs add per-launch loopback token/cookie auth via `DesktopLoopbackAuthMiddleware` and `SECOND_BRAIN_DESKTOP_TOKEN` to isolate the local sidecar.)
 
 When accessing the web UI across a trusted local network or reverse proxy, configure allowed client origins by setting `CORS_ORIGINS` in `backend/.env` (comma-separated list, e.g. `CORS_ORIGINS=http://192.168.1.50:5173,http://lan-host:8000`), which automatically merges with the default localhost origins.
 
@@ -277,7 +277,7 @@ While the probe runs, **Next** stays disabled; it unlocks only when RAM and free
 
 ### Option 1 first-run model download (6 model groups)
 
-To keep `SecondBrain-Setup-x64.exe` slim, **zero AI model weights are bundled in the installer**. On first launch, `setup_ui.html` verifies Python C-extensions (`torch`, `onnxruntime`, `pymupdf`, `pandas`, `cv2`, `laya` — flagging Windows Application Control or missing VC++ DLLs clearly) and downloads all **6 offline model groups (~3.8 GB total)** into **`%LOCALAPPDATA%\SecondBrain\data\models`** before starting `qdrant.exe` and `uvicorn`:
+To keep `SecondBrain-Setup-x64.exe` slim, **zero AI model weights are bundled in the installer**. On first launch, `setup_ui.html` verifies Python C-extensions (`torch`, `onnxruntime`, `pypdfium2`, `pandas`, `cv2`, `laya`, `cryptography` — flagging Windows Application Control or missing VC++ DLLs clearly) and downloads all **6 offline model groups (~3.8 GB total)** into **`%LOCALAPPDATA%\SecondBrain\data\models`** before starting `qdrant.exe` and `uvicorn`:
 
 1. `BAAI/bge-m3` (~2270 MB) — dense + learned sparse embeddings (`models/huggingface/hub`)
 2. `convaiinnovations/laya-multilingual` (~550 MB) — multilingual domain & modality classifier (`models/huggingface/hub`)
@@ -296,6 +296,7 @@ Downloads are resumable (incomplete HuggingFace/FastEmbed blobs are retained acr
 - **Tray menu actions:**
   - **Open Second Brain** — restores and focuses the WebView2 window.
   - **Hardware & Compute Mode (CPU / CUDA)...** — opens `setup_ui.html?mode=switch`, gracefully stopping `uvicorn` before modifying Python runtime wheels to prevent Windows `WinError 32` file locks.
+  - **License & Account...** — opens `setup_ui.html?mode=license` to inspect license state, activate or switch keys, refresh the 24-hour signed lease, or release this PC's seat.
   - **Reclaim Memory / VRAM Now** — calls `POST /api/v1/system/memory/reclaim` and surfaces RSS/VRAM results in a tray notification.
   - **Open Data Folder** / **Open Logs Folder** — opens the active data directory or `%LOCALAPPDATA%\SecondBrain\logs` (`launcher.log`, `qdrant.log`, `backend.log`).
   - **Quit Second Brain** — performs ordered shutdown (`uvicorn` process tree → `qdrant.exe` → Win32 Job Object close → tray/mutex release).
@@ -313,8 +314,8 @@ The launcher, the running process, and both shortcuts share the `SecondBrain.Des
 ### Clean uninstall lifecycle
 
 1. **Pre-uninstall auto-stop (`InitializeUninstall`):** If `Local\SecondBrainDesktopMutex` is held, the uninstaller automatically invokes `launcher_entry.py --quit` (waiting up to 10s cleanly so zero DLLs, executables, or SQLite files remain locked).
-2. **Binary & runtime removal (`[UninstallDelete]`):** Always removes `{app}` (`app`, `bin`, `python`, `venv`), Start Menu/Desktop shortcuts, `%LOCALAPPDATA%\SecondBrain\runtime`, `webview2_cache`, `logs`, and `data\models`.
-3. **Personal data prompt / `/PURGE=1`:** Interactive uninstalls ask whether to also delete personal documents, SQLite databases, and `desktop_config.json`. Choosing **No** preserves user data for future reinstalls; choosing **Yes** (or running the silent uninstaller with `/PURGE=1`) removes `%LOCALAPPDATA%\SecondBrain` completely along with any custom `data_dir_override` folder.
+2. **Binary & runtime removal (`[UninstallDelete]`):** Always removes `{app}` (`app`, `bin`, `python`, `venv`), Start Menu/Desktop shortcuts, `%LOCALAPPDATA%\SecondBrain\runtime`, `webview2_cache`, `logs`, and `data\models`. Both app upgrades and standard non-purge uninstalls preserve `%LOCALAPPDATA%\SecondBrain\config\license.bin` and `desktop_config.json`.
+3. **Personal data prompt / `/PURGE=1`:** Interactive uninstalls ask whether to also delete personal documents, SQLite databases, and `%LOCALAPPDATA%\SecondBrain\config` (`license.bin`, `desktop_config.json`). Choosing **No** preserves user data and license credentials for future reinstalls; choosing **Yes** (or running the silent uninstaller with `/PURGE=1`) removes `%LOCALAPPDATA%\SecondBrain` completely along with any custom `data_dir_override` folder.
 
 ### Migrating data from Docker Compose to Desktop
 
@@ -329,17 +330,72 @@ The launcher, the running process, and both shortcuts share the `SecondBrain.Des
 3. To restore Qdrant vectors without re-parsing raw documents, either restore a Qdrant collection snapshot into the Desktop Qdrant instance on first start or re-index existing parsed checkpoints/raw files into Desktop Qdrant using the staged environment (`python.exe -m src.ingestion.cli %LOCALAPPDATA%\SecondBrain\data\raw --force`).
 4. Optionally copy your existing `data\models\` folder and use **Use Existing Local Models Folder...** on first launch to avoid re-downloading the 3.8 GB model cache.
 
+### Commercial Licensing, Loopback Auth & Read-Only Mode
+
+Second Brain Desktop enforces commercial licensing on Windows via `SidecarSupervisor` (`SECOND_BRAIN_LICENSE_ENFORCED=true`, `SECOND_BRAIN_DESKTOP_TOKEN`), leaving Docker Compose deployments (`SECOND_BRAIN_LICENSE_ENFORCED` unset) unrestricted:
+
+- **14-day Trial & 2-PC Paid Seats:** Step 0 in `setup_ui.html` requires activating a license key or starting a 14-day single-PC free trial before downloading offline models. Active seats receive an Ed25519-signed 24-hour offline lease sealed via Win32 DPAPI in `%LOCALAPPDATA%\SecondBrain\config\license.bin` (with offline grace while the current 24-hour signed lease remains valid and clock rollback stays <= 5 minutes).
+- **In-App Management (`Settings -> License & Plan`):** View plan, masked key/email, device seats, lease countdown, refresh online, switch keys (use **Deactivate This PC** first if freeing the previous key's seat), or deactivate this PC cleanly with confirmation.
+- **Read-Only Mode (`HTTP 402`):** Trial/license/lease expiry, clock tampering, or seat deactivation blocks new uploads, retries, classification approvals, `ingestion/resume`, corpus re-index, `compute-profile` (`reindex_sparse=True`), domain updates/deletes with `re_index=True`, and new chat completions while keeping document search, PDF/Markdown viewer, raw downloads, metadata edits, thread history, deletes, and settings accessible.
+- **Privacy Boundary:** The desktop client transmits only `license_key` (on activation), `activation_token`, `license_id`, salted HMAC-SHA256 `device_hash`, `app_version`, and `os_version` to the license server. Web checkout separately collects billing email and payment reference. Zero document files, embeddings, or chat prompts ever touch Second Brain license servers.
+
+### Deploying the Cloudflare Worker License Server (`license-server/`)
+
+1. Authenticate Wrangler and create the production D1 database (once per environment):
+   ```powershell
+   cd license-server
+   npm.cmd install
+   npx wrangler d1 create second-brain-licenses
+   ```
+   Copy the returned `database_id` into `license-server/wrangler.toml`.
+2. Apply D1 SQL migrations:
+   ```powershell
+   npx wrangler d1 migrations apply second-brain-licenses --remote
+   ```
+3. Generate the Ed25519 signing keypair and bind secrets (NEVER commit `ED25519_PRIVATE_KEY_B64` or API secrets):
+   ```powershell
+   node scripts/generate-keypair.mjs
+   npx wrangler secret put ED25519_PRIVATE_KEY_B64
+   npx wrangler secret put ADMIN_API_KEY
+   npx wrangler secret put POLAR_WEBHOOK_SECRET
+   npx wrangler secret put SEPAY_WEBHOOK_API_KEY
+   npx wrangler secret put SEPAY_ACCOUNT_NUMBER
+   npx wrangler secret put SEPAY_BANK_BIN
+   npx wrangler secret put RESEND_API_KEY
+   npx wrangler secret put OUTBOX_ENCRYPTION_KEY_B64
+   ```
+4. Embed the generated Ed25519 public key (`DEFAULT_LICENSE_PUBLIC_KEY_B64` in `backend/src/desktop/licensing.py` or `SECOND_BRAIN_LICENSE_PUBLIC_KEY`) and deploy:
+   ```powershell
+   npm.cmd test
+   npm.cmd run typecheck
+   npx wrangler deploy
+   ```
+
 ### Building the Windows installer from source
 
 Run [`scripts/build_windows_installer.ps1`](../scripts/build_windows_installer.ps1) on Windows x64:
 
 ```powershell
-# Stage and verify the full desktop payload without requiring Inno Setup 6 (ISCC.exe):
+# Stage and verify sourceless .pyc bytecode payload without requiring Inno Setup 6 (ISCC.exe):
 powershell -ExecutionPolicy Bypass -File scripts/build_windows_installer.ps1 -StageOnly
 
 # Full build (compiles frontend/dist, verifies Qdrant & uv SHA-256 checksums,
-# provisions standalone CPython 3.13 + CPU/desktop venv, and builds dist/SecondBrain-Setup-x64.exe):
+# provisions standalone CPython 3.13 + CPU/desktop venv, compiles backend/src to .pyc,
+# removes .py sources under staged app/backend/src, and builds dist/SecondBrain-Setup-x64.exe):
 powershell -ExecutionPolicy Bypass -File scripts/build_windows_installer.ps1
 ```
 
-Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`ISCC.exe`) for final `.exe` compilation (omit when running `-StageOnly`). See [`installer/THIRD_PARTY_NOTICES.txt`](../installer/THIRD_PARTY_NOTICES.txt) for bundled software and `pymupdf` / `pymupdf4llm` AGPL-3.0 redistribution disclosures.
+Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`ISCC.exe`) for final `.exe` compilation (omit when running `-StageOnly`). See [`installer/EULA.txt`](../installer/EULA.txt) and [`installer/THIRD_PARTY_NOTICES.txt`](../installer/THIRD_PARTY_NOTICES.txt) for licensing terms and open-source notices.
+
+### Commercial Release Checklist & Automated Copyleft Gate
+
+> [!NOTE]
+> **Automated Copyleft & Commercial License Gate Cleared:** Fast PDF text extraction, CAD geometry probing, and page rendering run on `pypdfium2` (`Apache-2.0 / BSD-3-Clause`, `pdfium_fast`). `backend/tests/test_license_compliance_gate.py` and `Assert-ZeroCopyleftPackages` in `scripts/build_windows_installer.ps1` enforce zero AGPL/GPL packages (with unmodified `pystray` LGPL-3.0 allowlisted and attributed alongside PDFium `BUILD_LICENSES` in `installer/THIRD_PARTY_NOTICES.txt`).
+
+Before publishing `SecondBrain-Setup-x64.exe`:
+- [x] Replace `pymupdf` / `pymupdf4llm` with `pypdfium2` (`Apache-2.0 / BSD-3-Clause`) across extraction, CAD probing, installer staging, EULA, and notices, guarded by `test_license_compliance_gate.py` and `Assert-ZeroCopyleftPackages`.
+- [ ] Generate production Ed25519 keypair via `license-server/scripts/generate-keypair.mjs`, deploy Cloudflare secrets (`ED25519_PRIVATE_KEY_B64`, `ADMIN_API_KEY`, webhook secrets, `OUTBOX_ENCRYPTION_KEY_B64`), configure `SEPAY_ACCOUNT_NUMBER` and `SEPAY_BANK_BIN`, and embed the matching public key in `DEFAULT_LICENSE_PUBLIC_KEY_B64`.
+- [ ] Run `cd license-server; npm.cmd test; npm.cmd run typecheck` cleanly.
+- [ ] Run `cd backend; uv run pytest --noconftest` cleanly (including `test_installer_bytecode_staging.py` and `test_api_license_guard.py`).
+- [ ] Run `cd frontend; node --test tests/api-error-and-sse.test.mts; npm.cmd run build` cleanly.
+- [ ] Run `scripts/build_windows_installer.ps1` and verify `SecondBrain-Setup-x64.exe` presents `installer/EULA.txt`, preserves `license.bin` across upgrades, and cleanly compiles sourceless `.pyc` modules.

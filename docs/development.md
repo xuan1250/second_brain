@@ -81,6 +81,8 @@ Settings are loaded by [`src/config.py`](../backend/src/config.py) (`load_settin
 | `LLM_API_KEY` | Credential for OpenAI-compatible endpoints (falls back to the OpenAI/DeepSeek key) |
 | `LLM_PROVIDER`, `LLM_MODEL_NAME`, `LLM_BASE_URL` | Override `llm.provider`, `llm.model_name`, `llm.base_url` |
 | `SECOND_BRAIN_DESKTOP_HOME`, `SECOND_BRAIN_APP_DIR` | Windows desktop mode: per-user data root (default `%LOCALAPPDATA%\SecondBrain`) and install root; set for the backend child by `SidecarSupervisor` so API routes and `.env` fallback resolve the same paths |
+| `SECOND_BRAIN_DESKTOP_TOKEN` | Per-launch loopback auth token enforcing `sb_desktop_session` / `X-Desktop-Token` on `/api/*` in desktop mode (unset in Docker/pytest) |
+| `SECOND_BRAIN_LICENSE_ENFORCED`, `SECOND_BRAIN_LICENSE_PUBLIC_KEY`, `SECOND_BRAIN_LICENSE_SERVER_URL`, `SECOND_BRAIN_PURCHASE_URL` | Desktop Ed25519 licensing enforcement toggle, public key override, license API URL, and checkout link (unset/unrestricted in Docker) |
 | `CONFIG_PATH` | Alternate `config.yaml` location |
 | `QDRANT_URL` | Qdrant endpoint; `:memory:` runs an in-process instance |
 | `DATA_DIR`, `DB_DIR`, `FRONTEND_DIST_DIR` | Override `storage.*` paths |
@@ -98,7 +100,7 @@ Settings are loaded by [`src/config.py`](../backend/src/config.py) (`load_settin
 | `LAYA_MODEL_NAME` | Model name for local multilingual domain classification (default: `convaiinnovations/laya-multilingual`) |
 | `INGESTION_ENABLE_LLM_CLASSIFICATION_FALLBACK` | Whether to fall back to LLM for classification if confidence is below threshold (default: `true`) |
 | `INGESTION_HIGH_CONFIDENCE_THRESHOLD` | Confidence cutoff to bypass human approval under `auto_high_confidence` (default: `0.85`) |
-| `PREFER_PYMUPDF4LLM` | `true` uses `pymupdf4llm` for PDFs instead of Docling |
+| `PREFER_FAST_PDF` *(legacy alias: `PREFER_PYMUPDF4LLM`)* | `true` uses `pdfium_fast` (`pypdfium2`) for PDFs instead of Docling |
 | `FLASHRANK_ALLOW_DOWNLOAD` | `true` lets FlashRank download its model into `data/models/flashrank`. **If the model is not cached and this is unset, FlashRank is silently skipped** and a lexical-overlap heuristic ranks candidates instead (see `_lexical_overlap_score` in [`reranker.py`](../backend/src/rag/reranker.py)). |
 
 To find every variable the backend reads: `rg "environ" backend/src`.
@@ -139,7 +141,7 @@ uv run pytest tests/unit/test_batch_resilience.py tests/integration/test_concurr
 .\.venv\Scripts\python.exe -m pytest --noconftest tests/unit/test_batch_resilience.py tests/integration/test_concurrency_stress.py -v
 ```
 
-- [`tests/unit/test_batch_resilience.py`](../backend/tests/unit/test_batch_resilience.py): Unit tests for `BrokenProcessPool` worker crash recovery, pre-upsert SQLite existence barriers, compensating Qdrant rollback on partial failure, in-flight cancellation flags, PyMuPDF digital vs scanned fast-path heuristics, retry chunk/point pre-purge invariance, and concurrent duplicate upload `IntegrityError` race handling.
+- [`tests/unit/test_batch_resilience.py`](../backend/tests/unit/test_batch_resilience.py): Unit tests for `BrokenProcessPool` worker crash recovery, pre-upsert SQLite existence barriers, compensating Qdrant rollback on partial failure, in-flight cancellation flags, PDFium (`pdfium_fast`) digital vs scanned fast-path heuristics, retry chunk/point pre-purge invariance, and concurrent duplicate upload `IntegrityError` race handling.
 - [`tests/integration/test_concurrency_stress.py`](../backend/tests/integration/test_concurrency_stress.py): 25-file batch concurrency torture test (10 digital PDFs, 5 notes, 5 duplicate uploads, 3 poison files, and 2 in-flight deletions). Asserts zero deadlocks, zero orphan vectors, and 100% data consistency.
 
 
@@ -152,7 +154,7 @@ cd backend
 uv run pytest tests/test_ingestion_modes.py tests/test_listing_performance.py tests/test_document_schema.py -v
 ```
 
-- [`tests/test_ingestion_modes.py`](../backend/tests/test_ingestion_modes.py): Complete routing test matrix for `prefer_fast_path` (`True`, `False`, `None`), duplicate-upload GPU upgrades, concurrency CAS in-flight coalescing, downgrade protections, zero-orphan vector purge, and mocked Docling failover to PyMuPDF.
+- [`tests/test_ingestion_modes.py`](../backend/tests/test_ingestion_modes.py): Complete routing test matrix for `prefer_fast_path` (`True`, `False`, `None`), duplicate-upload GPU upgrades, concurrency CAS in-flight coalescing, downgrade protections, zero-orphan vector purge, and mocked Docling failover to PDFium (`pdfium_fast`).
 - [`tests/test_listing_performance.py`](../backend/tests/test_listing_performance.py): Listing performance benchmark verifying 100 mock documents execute `GET /api/v1/documents` in < 20ms with 0 filesystem reads to `data/parsed/`.
 - [`tests/test_document_schema.py`](../backend/tests/test_document_schema.py): SQLModel schema, serialization, and idempotent `init_db()` column migration tests.
 
@@ -193,25 +195,30 @@ cd backend
 - [`tests/test_engineering_chunker_entities.py`](../backend/tests/test_engineering_chunker_entities.py): Industrial tag-stem expansion (`LOOP-*`, voting channels, `_R\d+` suffixes), Docling-AST bypass, legend-anchored parent assembly, and Qdrant `record_type` persistence.
 - [`tests/test_engineering_crag_retrieval.py`](../backend/tests/test_engineering_crag_retrieval.py): Unfiltered semantic RRF, supplementary exact-tag pre-fetch, `fetch_document_legends()` (plus legacy `[]` fallback), FlashRank score-floor protection, and dynamic `top_n=12`.
 
-### Windows Desktop Testing
+### Windows Desktop, PDFium Stack & Licensing Testing
 
-To validate desktop hardware probing, sidecar process-tree termination, setup gating, tray/window lifecycle, and persisted SQLite LLM credentials:
+To validate desktop hardware probing, sidecar process-tree termination, setup gating, tray/window lifecycle, persisted SQLite LLM credentials, the `pypdfium2` fast-CPU stack, commercial licensing, and the CI copyleft gate:
 
 ```bash
 cd backend
-.\.venv\Scripts\python.exe -m pytest --noconftest tests/test_desktop_supervisor.py tests/test_desktop_hardware_and_bootstrap.py tests/test_desktop_app_lifecycle.py tests/test_llm_credentials_persistence.py -v
+.\.venv\Scripts\python.exe -m pytest --noconftest tests/test_desktop_supervisor.py tests/test_desktop_hardware_and_bootstrap.py tests/test_desktop_app_lifecycle.py tests/test_llm_credentials_persistence.py tests/test_desktop_licensing.py tests/test_api_license_guard.py tests/test_installer_bytecode_staging.py tests/test_license_compliance_gate.py tests/unit/test_pdf_adapter.py tests/unit/test_pdf_fast_markdown.py -v
 ```
 
 - [`tests/test_desktop_supervisor.py`](../backend/tests/test_desktop_supervisor.py): Win32 hardware probe (`probe_system_hardware`, GPU/OneDrive detection, compute recommendation), sidecar env, lifecycle and ordered shutdown, process-tree termination guard, pipe-close deadlock guard, Job Object teardown.
-- [`tests/test_desktop_hardware_and_bootstrap.py`](../backend/tests/test_desktop_hardware_and_bootstrap.py): runtime C-extension verification, model readiness, compute switching, `/api/v1/system/{hardware,models}` desktop routes.
+- [`tests/test_desktop_hardware_and_bootstrap.py`](../backend/tests/test_desktop_hardware_and_bootstrap.py): runtime C-extension verification (`pypdfium2`, `cryptography`, etc.), model readiness, compute switching, `/api/v1/system/{hardware,models}` desktop routes.
 - [`tests/test_desktop_app_lifecycle.py`](../backend/tests/test_desktop_app_lifecycle.py): window/tray lifecycle, setup UI invariants (offline, blocker gating), icon resolution, quit ordering.
 - [`tests/test_llm_credentials_persistence.py`](../backend/tests/test_llm_credentials_persistence.py): UI keys, `llm_compat_base_url`, and default provider surviving a simulated restart, `config/.env` fallback.
+- [`tests/test_desktop_licensing.py`](../backend/tests/test_desktop_licensing.py), [`tests/test_api_license_guard.py`](../backend/tests/test_api_license_guard.py), & [`tests/test_installer_bytecode_staging.py`](../backend/tests/test_installer_bytecode_staging.py): Ed25519 DPAPI lease validation, clock-rollback guard, Read-Only Mode (`HTTP 402`), and sourceless `.pyc` staging contracts.
+- [`tests/unit/test_pdf_adapter.py`](../backend/tests/unit/test_pdf_adapter.py), [`tests/unit/test_pdf_fast_markdown.py`](../backend/tests/unit/test_pdf_fast_markdown.py), & [`tests/test_license_compliance_gate.py`](../backend/tests/test_license_compliance_gate.py): closed-form `0|90|180|270` + `CropBox` transforms, nested Form XObject flattening, pure-CPU Markdown extraction (`pdfium_fast`), and automated AGPL/GPL dependency + AST import compliance checks.
+- Frontend API/SSE unit tests: `cd frontend && node --test tests/api-error-and-sse.test.mts`
+- Cloudflare Worker license server tests & typecheck: `cd license-server && npm.cmd test && npm.cmd run typecheck`
 
 ### Developer Gotchas & Debugging Lessons
 
 Key operational gotchas distilled from development and testing:
 
 - **Windows Host Python & Application Control Policy**: On Windows workstations where Application Control or AppLocker blocks dynamically compiled DLLs under non-system paths (e.g. pandas C-extensions triggering `ImportError: DLL load failed while importing indexing`), run targeted backend unit tests with `--noconftest` (e.g. `uv run pytest --noconftest <test_path>` or `.\.venv\Scripts\python.exe -m pytest --noconftest <test_path>` if `uv run pytest` hits a trampoline canonicalization error) or execute tests inside the Docker container.
+- **`pypdfium2` Raw C-API Constraints (`pdf_adapter.py`)**: `pypdfium2>=5.0.0,<6.0` exposes `FPDFPageObj_GetMatrix` uniformly for both paths and Form XObjects (there is no `FPDFFormObj_GetMatrix`), requires a 4-tuple RGBA `fill_color=(255, 255, 255, 255)` on `page.render()`, and encodes line-break hyphens as Unicode `0x0002` (mapped back to `"-"` in `pdf_adapter.py` so paragraph unwrapping succeeds).
 - **`rapidocr` v3 API & CPU Pinning**: `rapidocr` resolves transitively as v3 (`from rapidocr import RapidOCR`, not legacy `rapidocr_onnxruntime`). In [`engineering_extractor.py`](../backend/src/ingestion/engineering_extractor.py), `get_rapidocr_engine()` pins `EngineConfig.onnxruntime.use_cuda: False` (0 MB VRAM even in the GPU container) and honors `RAPIDOCR_MODEL_DIR`.
 - **`record_type` Payload Index & Legacy Re-Sync**: `init_qdrant_collection()` registers the `record_type` `KEYWORD` payload index at startup, while pre-existing Qdrant points lack `record_type` until re-parsed/re-indexed via `POST /api/v1/documents/{doc_id}/retry?force_reparse=true` or `python -m src.ingestion.cli /app/data/raw --force` (`fetch_document_legends()` returns `[]` gracefully for legacy documents).
 - **PowerShell Script Execution Policy (`npm.cmd`)**: When running npm scripts in Windows PowerShell where script execution is disabled (`npm.ps1 cannot be loaded`), invoke `npm.cmd` explicitly (e.g. `npm.cmd run build` or `npm.cmd run dev`).

@@ -241,7 +241,7 @@ Walk the user through their first document workflow:
    In the left pane (Knowledge Library), observe the mode selector above the upload box:
    - `⚡ Auto (Recommended)`: Best for general use.
    - `🚀 GPU Vision`: Deep Docling + TableFormer OCR.
-   - `📄 Fast CPU`: PyMuPDF sub-second text extraction (0 MB VRAM).
+   - `📄 Fast CPU`: PDFium (`pypdfium2`) sub-second text extraction (0 MB VRAM).
 2. **Upload a Sample Document**:
    Drag and drop any PDF, DOCX, XLSX, or PPTX file into the dropzone.
    - *Note*: On the first upload, the container automatically downloads the multilingual embedding model (`BAAI/bge-m3`, ~2 GB) into `data/models/`. This takes 1–3 minutes on the first file only.
@@ -282,7 +282,7 @@ If the user asks about the **`⚙️ Settings`** modal, guide them through its t
 ### 3. Tab 3: Ingestion & AI Defaults
 - **What it does**: Configures global defaults and manages API keys with live verification.
 - **Key Fields**:
-  - `Default Ingestion Engine`: `⚡ Auto` (adaptive probe), `🚀 GPU Vision` (Docling OCR on CUDA), `📄 Fast CPU` (PyMuPDF, 0 MB VRAM).
+  - `Default Ingestion Engine`: `⚡ Auto` (adaptive probe), `🚀 GPU Vision` (Docling OCR on CUDA), `📄 Fast CPU` (PDFium CPU, 0 MB VRAM).
   - `Default Approval Gate`: `🛡️ Review All` (pauses for review), `✨ Auto ≥ 85%` (auto-indexes high-confidence files), `⚡ Auto All` (auto-indexes everything).
   - `Confidence Threshold`: $50\%\text{–}99\%$ slider (default 85%).
   - `Default LLM Provider & Model`: Choose active model (OpenAI, Anthropic, DeepSeek, or OpenAI-Compatible).

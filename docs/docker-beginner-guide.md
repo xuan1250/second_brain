@@ -79,7 +79,7 @@ Welcome! This comprehensive guide is designed for anyone—from complete beginne
 
 - **Private & Local-First**: Your documents, parsed markdown, database records, and vector embeddings reside 100% on your machine. Only the text queries and retrieved context excerpts sent to your chosen LLM ever leave your computer.
 - **Multi-Format Ingestion**: Upload PDF, DOCX, XLSX, and PPTX files.
-- **Accurate Document Parsing**: Employs Docling v2 + TableFormer + RapidOCR for scanned/complex documents and PyMuPDF for sub-second digital text processing.
+- **Accurate Document Parsing**: Employs Docling v2 + TableFormer + RapidOCR for scanned/complex documents and PDFium (`pypdfium2`) for sub-second digital text processing.
 - **Hybrid Semantic + Keyword Search**: Indexes your knowledge in Qdrant using dense 1024-dimensional vectors (`BAAI/bge-m3`) combined with keyword sparse vectors (BM25 on CPU or native learned sparse vectors on CUDA) fused with Reciprocal Rank Fusion (RRF).
 - **Corrective RAG with Visual Reasoning**: Questions are analyzed through a multi-stage LangGraph workflow: query rewriting, hybrid retrieval, FlashRank multilingual reranking, context grading, and synthesis with verified clickable citations.
 - **Interactive Source Attribution**: Every answer includes clickable citation badges (e.g. `[Doc 1, p. 4]`). Clicking a badge jumps the Document Inspector directly to the exact page, paragraph, and heading in your original document.
@@ -113,7 +113,7 @@ The application runs as two orchestrated Docker services communicating over an i
 |  +--------------------------------+                  +-------------------------------+  |
 |  |       Ingestion Pipeline       |                  |      Corrective RAG Graph     |  |
 |  |  - 5ms Fast-Path Probe         |                  |  - Query Rewriter             |  |
-|  |  - Docling v2 / PyMuPDF        |                  |  - Hybrid Retriever           |  |
+|  |  - Docling v2 / PDFium         |                  |  - Hybrid Retriever           |  |
 |  |  - Parent-Child Chunker        |                  |  - FlashRank Reranker         |  |
 |  |  - BGE-M3 Dense + Sparse       |                  |  - Context Grader             |  |
 |  |  - Adaptive Memory Reclaimer   |                  |  - Synthesizer / Fallback     |  |
@@ -570,12 +570,12 @@ Before uploading documents, select an Ingestion Mode in the segmented control ab
 
 | Mode | Label | Target Engine | VRAM Cost | Speed | When to Choose |
 |---|---|---|---|---|---|
-| **Auto** | `⚡ Auto (Recommended)` | 5ms Preflight Probe: PyMuPDF for digital text; Docling CUDA for complex layouts | ~1.8 GB if routed to GPU; 0 MB if CPU | 0.4s – 25s/doc | **Default mode for general use.** Balances speed and accuracy automatically. |
+| **Auto** | `⚡ Auto (Recommended)` | 5ms Preflight Probe: PDFium for digital text; Docling CUDA for complex layouts | ~1.8 GB if routed to GPU; 0 MB if CPU | 0.4s – 25s/doc | **Default mode for general use.** Balances speed and accuracy automatically. |
 | **GPU Vision** | `🚀 GPU Vision` | Docling v2 + TableFormer + RapidOCR on CUDA | ~1.8 GB VRAM | 15s – 30s/doc | Best for complex tables, multi-column layouts, financial reports, and scanned forms. |
-| **Fast CPU** | `📄 Fast CPU` | `pymupdf4llm` (pure host CPU) | **0 MB VRAM** | < 1s/doc | Best for plain digital PDFs, books, and when preserving all GPU VRAM for local LLM inference. |
+| **Fast CPU** | `📄 Fast CPU` | `pdfium_fast` (`pypdfium2`, pure host CPU) | **0 MB VRAM** | < 1s/doc | Best for plain digital PDFs, books, and when preserving all GPU VRAM for local LLM inference. |
 
 > [!TIP]
-> **Transparent Failover Attribution**: If a complex document in `Auto` mode encounters a Docling failure or CUDA memory pressure, it automatically falls back to PyMuPDF CPU and displays an amber badge (`⚠️ Fallback`). Hovering over the badge shows the exact diagnostic reason.
+> **Transparent Failover Attribution**: If a complex document in `Auto` mode encounters a Docling failure or CUDA memory pressure, it automatically falls back to PDFium CPU and displays an amber badge (`⚠️ Fallback`). Hovering over the badge shows the exact diagnostic reason.
 
 #### Classification Approval Modes
 
@@ -685,7 +685,7 @@ Use the model selector dropdown in the Assistant header to switch between config
 
 ### 7.9 Managing Custom Domains, Lexicon & Workspace Settings (`⚙️ Settings`)
 
-Click the **`⚙️ Settings`** button in the top application bar (or click any alert banner link) to open the unified **Workspace Settings & Dynamic Taxonomy** modal. The modal contains **three specialized tabs**:
+Click the **`⚙️ Settings`** button in the top application bar (or click any alert banner link) to open the unified **Workspace Settings & Dynamic Taxonomy** modal. The modal contains **four specialized tabs**:
 
 ---
 
@@ -779,9 +779,9 @@ Tab 3 manages workspace-wide operational defaults, API credentials, and live con
 
 ##### 1. Default Parsing & Ingestion Engine
 Controls the default engine used when files are dropped into the library:
-- `⚡ Auto (Adaptive)` *(Recommended)*: Uses the 5ms preflight probe. Clean digital PDFs process in sub-second time via PyMuPDF; complex tables, multi-column layouts, and scans route to Docling v2 + TableFormer on CUDA. Transparently fails over to CPU if memory is tight.
+- `⚡ Auto (Adaptive)` *(Recommended)*: Uses the 5ms preflight probe. Clean digital PDFs process in sub-second time via PDFium; complex tables, multi-column layouts, and scans route to Docling v2 + TableFormer on CUDA. Transparently fails over to CPU if memory is tight.
 - `🚀 GPU / Deep Vision`: Forces Docling v2 + RapidOCR on CUDA for every uploaded file. Maximum accuracy on complex scanned documents and formulas (~15s–30s per document).
-- `📄 Fast Path`: Forces `pymupdf4llm` on CPU for sub-second text extraction with **0 MB GPU VRAM**, preserving 100% of GPU memory for local LLMs like Ollama.
+- `📄 Fast Path`: Forces `pdfium_fast` (`pypdfium2`) on CPU for sub-second text extraction with **0 MB GPU VRAM**, preserving 100% of GPU memory for local LLMs like Ollama.
 
 ##### 2. Default Human-in-the-Loop Approval Gate
 Controls whether uploaded files require operator confirmation before vector indexing:
@@ -822,6 +822,11 @@ Controls whether uploaded files require operator confirmation before vector inde
    - **API Key**: Enter `ollama-local` (must be $\ge 8$ characters).
 6. Click **"Verify & Save"**.
 7. Once verified, all queries and embeddings run 100% locally on your computer with zero external internet traffic!
+
+---
+
+#### 7.9.4 Tab 4 — License & Plan
+- When running self-hosted via Docker Compose, this tab reports **Unrestricted** (commercial licensing applies only to the packaged Windows Desktop `.exe` app, where it manages 14-day trials, 2-PC seats, and offline lease refreshes).
 
 ---
 
@@ -1092,7 +1097,7 @@ If you want a completely offline, air-gapped Second Brain using local open-sourc
    ```bash
    curl.exe -X POST http://127.0.0.1:8000/api/v1/system/memory/reclaim
    ```
-4. **Fast CPU Ingestion**: When chatting with an active local LLM, select `📄 Fast CPU` mode for document uploads. This uses `pymupdf4llm` on the host CPU with **0 MB GPU VRAM**, completely avoiding GPU contention.
+4. **Fast CPU Ingestion**: When chatting with an active local LLM, select `📄 Fast CPU` mode for document uploads. This uses `pdfium_fast` (`pypdfium2`) on the host CPU with **0 MB GPU VRAM**, completely avoiding GPU contention.
 
 ---
 
