@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
-import { BookOpen } from "lucide-react";
+import { BookOpen, KeyRound } from "lucide-react";
 import { useDocumentMetadataDraft } from "../../hooks/useDocumentMetadataDraft";
 import {
   isDocumentProcessing,
@@ -10,6 +10,7 @@ import {
   useUpdateDocumentMetadataMutation,
 } from "../../hooks/useDocuments";
 import { useDomainsQuery } from "../../hooks/useDomains";
+import { isLicenseRequiredError } from "../../lib/api";
 import {
   isPdfFilenameOrType,
   parseClassificationResult,
@@ -18,7 +19,9 @@ import type {
   ApprovedClassificationRequest,
   UpdateDocumentMetadataRequest,
 } from "../../lib/types";
+import { isFastCpuEngine } from "../../lib/types/document";
 import { type InspectorTab, useWorkspace } from "../../lib/workspaceStore";
+import { AlertBanner } from "../common/AlertBanner";
 import { EmptyState } from "../common/EmptyState";
 import { CitationBridgeBanner } from "./CitationBridgeBanner";
 import { ClassificationReviewBar } from "./ClassificationReviewBar";
@@ -36,6 +39,7 @@ export const DocumentInspector: React.FC = () => {
     setInspectorTab,
     activeCitation,
     clearActiveCitation,
+    openSettingsModal,
   } = useWorkspace();
 
   const [scale, setScale] = useState<number>(1.0);
@@ -47,6 +51,16 @@ export const DocumentInspector: React.FC = () => {
   const approveMutation = useApproveClassificationMutation();
   const updateMetaMutation = useUpdateDocumentMetadataMutation();
 
+  const inspectorMutationError =
+    retryMutation.error || approveMutation.error || null;
+  const inspectorErrorIsLicense = isLicenseRequiredError(
+    inspectorMutationError
+  );
+  const dismissInspectorError = () => {
+    retryMutation.reset();
+    approveMutation.reset();
+  };
+
   const activeDoc = fetchedDoc ?? selectedDocument;
   const isPdf =
     isPdfFilenameOrType(activeDoc?.file_type) ||
@@ -56,10 +70,10 @@ export const DocumentInspector: React.FC = () => {
   const isProcessing = isDocumentProcessing(activeDoc);
   const isUpgrading =
     retryMutation.isPending ||
-    (isProcessing && activeDoc?.parsing_engine === "pymupdf4llm");
+    (isProcessing && isFastCpuEngine(activeDoc?.parsing_engine));
   const canUpgrade =
     activeDoc?.file_type?.toLowerCase() === "pdf" &&
-    activeDoc?.parsing_engine === "pymupdf4llm" &&
+    isFastCpuEngine(activeDoc?.parsing_engine) &&
     (activeDoc?.status === "ready" || isUpgrading);
 
   const isAwaitingApproval =
@@ -190,6 +204,37 @@ export const DocumentInspector: React.FC = () => {
           citation={activeCitation}
           onDismiss={clearActiveCitation}
         />
+      )}
+
+      {inspectorMutationError && (
+        <div className="px-3 pt-2">
+          <AlertBanner
+            variant="error"
+            title={
+              inspectorErrorIsLicense
+                ? "Read-Only Mode — License Required"
+                : "Operation Failed"
+            }
+            message={
+              inspectorMutationError instanceof Error
+                ? inspectorMutationError.message
+                : "Could not complete document operation."
+            }
+            onDismiss={dismissInspectorError}
+            action={
+              inspectorErrorIsLicense ? (
+                <button
+                  type="button"
+                  onClick={() => openSettingsModal("license")}
+                  className="inline-flex items-center gap-1 rounded-md bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1 text-[11px] font-semibold text-white transition"
+                >
+                  <KeyRound className="h-3 w-3" />
+                  <span>Activate / Renew License</span>
+                </button>
+              ) : undefined
+            }
+          />
+        </div>
       )}
 
       <Tabs.Content value="pdf" className="flex-1 overflow-hidden outline-none">

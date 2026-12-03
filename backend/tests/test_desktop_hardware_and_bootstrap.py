@@ -117,6 +117,9 @@ def test_verify_python_runtime_success_and_noisy_stdout(tmp_path: Path):
 
     def fake_runner(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         assert cmd[0] == str(paths.base_venv_python)
+        assert cmd[1] == "-c"
+        assert "pypdfium2" in cmd[2]
+        assert "pymupdf" not in cmd[2] and "fitz" not in cmd[2]
         return subprocess.CompletedProcess(
             args=cmd,
             returncode=0,
@@ -969,7 +972,7 @@ async def test_detect_collection_sparse_mode_and_system_routes(
                 parsed_dir.mkdir(parents=True, exist_ok=True)
                 md_dir.mkdir(parents=True, exist_ok=True)
                 (parsed_dir / f"{'a' * 64}.json").write_text(
-                    json.dumps({"docling_document": None, "extra_meta": {"engine": "pymupdf4llm"}}),
+                    json.dumps({"docling_document": None, "extra_meta": {"engine": "pdfium_fast"}}),
                     encoding="utf-8",
                 )
                 (md_dir / f"{'a' * 64}.md").write_text("# Indexed\n\nBody text.", encoding="utf-8")

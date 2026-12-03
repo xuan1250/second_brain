@@ -25,6 +25,7 @@ from src.desktop.job_object import (
     is_mutex_held,
     send_control_command,
 )
+from src.desktop.licensing import DesktopLicenseService
 from src.desktop.logging_utils import acquire_log_handler, release_log_handler
 from src.desktop.supervisor import SidecarSupervisor
 from src.desktop.tray import SystemTrayController
@@ -53,6 +54,7 @@ class DesktopApp:
         *,
         supervisor: SidecarSupervisor | None = None,
         bootstrap: RuntimeBootstrapService | None = None,
+        license_service: DesktopLicenseService | None = None,
         webview_module: Any | None = None,
         tray_controller: SystemTrayController | None = None,
         edge_launcher: Callable[[str, Path], Any] | None = None,
@@ -63,6 +65,10 @@ class DesktopApp:
         self.config: DesktopConfig = config or load_desktop_config(self.paths)
         self.supervisor: SidecarSupervisor = supervisor or SidecarSupervisor(self.paths, self.config)
         self.bootstrap: RuntimeBootstrapService = bootstrap or RuntimeBootstrapService(
+            paths=self.paths,
+            config=self.config,
+        )
+        self.license_service: DesktopLicenseService = license_service or DesktopLicenseService(
             paths=self.paths,
             config=self.config,
         )
@@ -78,7 +84,7 @@ class DesktopApp:
         self._quit_owner_thread: threading.Thread | None = None
 
         self._window: Any | None = None
-        self._bridge_mode: Literal["setup", "switch"] = "setup"
+        self._bridge_mode: Literal["setup", "switch", "license"] = "setup"
         self._using_edge_fallback: bool = False
         self._fallback_url: str | None = None
 
@@ -99,6 +105,8 @@ class DesktopApp:
                     tray_controller.on_open = self.focus_window
                 if tray_controller.on_open_hardware_mode is None:
                     tray_controller.on_open_hardware_mode = self.open_hardware_mode
+                if tray_controller.on_open_license is None:
+                    tray_controller.on_open_license = self.open_license_mode
                 if tray_controller.on_reclaim_memory is None:
                     tray_controller.on_reclaim_memory = self.reclaim_memory_async
                 if tray_controller.on_quit is None:
@@ -109,6 +117,7 @@ class DesktopApp:
                 get_config=lambda: self.config,
                 on_open=self.focus_window,
                 on_open_hardware_mode=self.open_hardware_mode,
+                on_open_license=self.open_license_mode,
                 on_reclaim_memory=self.reclaim_memory_async,
                 on_quit=self.request_quit,
             )
@@ -164,12 +173,12 @@ class DesktopApp:
         """Return a JSON-serializable copy of current bootstrap/switch progress."""
         return self._progress_store.snapshot()
 
-    def setup_ui_url(self, mode: Literal["setup", "switch"] | None = None) -> str:
-        """Return `file://` URI for `setup_ui.html`, optionally tagged `?mode=switch`."""
+    def setup_ui_url(self, mode: Literal["setup", "switch", "license"] | None = None) -> str:
+        """Return `file://` URI for `setup_ui.html`, optionally tagged `?mode=switch|license`."""
         base_uri = _SETUP_HTML_PATH.as_uri()
         effective_mode = mode or self._bridge_mode
-        if effective_mode == "switch":
-            return f"{base_uri}?mode=switch"
+        if effective_mode in ("switch", "license"):
+            return f"{base_uri}?mode={effective_mode}"
         return base_uri
 
     def resolve_app_icon_path(self) -> Path | None:
@@ -190,7 +199,12 @@ class DesktopApp:
 
     def _trigger_corpus_reindex(self, api_url: str) -> tuple[int, str | None]:
         """Request background re-indexing on the restarted backend after sparse-mode change."""
-        return backend_client.trigger_corpus_reindex(api_url, log_fn=self._log)
+        token = getattr(self.supervisor, "desktop_token", None)
+        return backend_client.trigger_corpus_reindex(
+            api_url,
+            desktop_token=token if isinstance(token, str) else None,
+            log_fn=self._log,
+        )
 
     def wait_for_worker(self, timeout: float = 10.0) -> bool:
         """Wait for any active background setup/switch worker thread (primarily for tests)."""
@@ -250,6 +264,26 @@ class DesktopApp:
     def open_hardware_mode(self) -> None:
         """Switch window to `setup_ui.html?mode=switch` and bring it to foreground."""
         webview_host.open_hardware_mode(self)
+
+    def open_license_mode(self) -> None:
+        """Switch window to `setup_ui.html?mode=license` and bring it to foreground."""
+        webview_host.open_license_mode(self)
+
+    def activate_license(self, license_key: str) -> dict[str, Any]:
+        """Activate a license key online and seal the signed lease locally."""
+        return self.license_service.activate(license_key)
+
+    def start_trial(self, recover: bool = False) -> dict[str, Any]:
+        """Start or explicitly recover a 14-day single-PC free trial."""
+        return self.license_service.start_trial(recover=recover)
+
+    def refresh_license(self) -> dict[str, Any]:
+        """Refresh the stored license lease online against the license server."""
+        return self.license_service.verify_online()
+
+    def deactivate_license(self) -> dict[str, Any]:
+        """Deactivate this PC's seat on the license server."""
+        return self.license_service.deactivate()
 
     def reclaim_memory_async(self) -> None:
         """Trigger `/api/v1/system/memory/reclaim` in a background thread and notify via tray."""
@@ -349,9 +383,23 @@ class DesktopApp:
                 self._log(logging.INFO, "Bootstrap required; opening setup UI without starting sidecars.")
             else:
                 self._bridge_mode = "setup"
+                try:
+                    lic_summary = self.license_service.startup_check(timeout=4.0)
+                    self._log(
+                        logging.INFO,
+                        "Warm-launch license status: state=%s reason=%s",
+                        lic_summary.get("state"),
+                        lic_summary.get("reason"),
+                    )
+                except Exception as exc:
+                    self._log(logging.WARNING, "Warm-launch license check degraded to local mode: %s", exc)
                 self.supervisor.start()
-                initial_url = self.supervisor.api_url
-                self._log(logging.INFO, "Warm launch ready; sidecars started at %s", initial_url)
+                initial_url = self.supervisor.build_authenticated_workspace_url()
+                self._log(
+                    logging.INFO,
+                    "Warm launch ready; sidecars started at %s",
+                    self.supervisor.api_url,
+                )
 
             self.tray.start()
             webview_host.run_webview_or_fallback(self, initial_url)

@@ -1,11 +1,25 @@
 """System health check, Qdrant/SQLite statistics, memory telemetry, hardware, and compute profile routes."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import RedirectResponse
 from qdrant_client import AsyncQdrantClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.dependencies import get_app_settings, get_db_session, get_orchestrator, get_qdrant
+from src.api.dependencies import (
+    get_app_settings,
+    get_db_session,
+    get_license_guard,
+    get_orchestrator,
+    get_qdrant,
+    require_active_license,
+)
+from src.api.desktop_auth import (
+    DESKTOP_SESSION_COOKIE,
+    derive_session_cookie_value,
+    get_desktop_token,
+    verify_and_consume_desktop_auth_code,
+)
 from src.api.schemas import (
     BootstrapStatusResponse,
     ComputeProfileRequest,
@@ -27,6 +41,7 @@ from src.services.compute_profile_service import (
     get_hardware_report,
     update_compute_profile_settings,
 )
+from src.services.license_guard import LicenseGuardService
 from src.services.reindex_service import queue_documents_for_reindex
 from src.services.telemetry_service import (
     build_system_stats,
@@ -64,6 +79,41 @@ async def system_health(
 ) -> SystemHealthResponse:
     """Verify reachability of both SQLite and Qdrant."""
     return await check_system_health(session, qdrant, settings)
+
+
+@router.get("/desktop-auth", include_in_schema=False)
+async def desktop_auth_exchange(
+    request: Request,
+    code: str = Query(default=""),
+) -> RedirectResponse:
+    """Exchange a short-lived single-use launch code for an HttpOnly loopback session cookie."""
+    desktop_token = get_desktop_token()
+    if not desktop_token:
+        return RedirectResponse(url="/", status_code=302)
+
+    consumed: dict[str, float] | None = getattr(request.app.state, "consumed_desktop_nonces", None)
+    if consumed is None:
+        consumed = {}
+        request.app.state.consumed_desktop_nonces = consumed
+
+    if not verify_and_consume_desktop_auth_code(code, desktop_token, consumed):
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "desktop_auth_invalid",
+                "message": "Invalid or expired desktop launch code.",
+            },
+        )
+
+    redirect = RedirectResponse(url="/", status_code=302)
+    redirect.set_cookie(
+        key=DESKTOP_SESSION_COOKIE,
+        value=derive_session_cookie_value(desktop_token),
+        httponly=True,
+        samesite="strict",
+        path="/",
+    )
+    return redirect
 
 
 @router.get("/memory", response_model=MemoryStatsResponse)
@@ -118,6 +168,7 @@ async def pause_ingestion(
 @router.post("/ingestion/resume", response_model=IngestionPauseResumeResponse)
 async def resume_ingestion(
     orchestrator: IngestionOrchestrator = Depends(get_orchestrator),
+    _license: None = Depends(require_active_license),
 ) -> IngestionPauseResumeResponse:
     """Resume ingestion dispatch for held queued jobs."""
     orchestrator.resume()
@@ -152,6 +203,7 @@ async def reindex_corpus(
     session: AsyncSession = Depends(get_db_session),
     orchestrator: IngestionOrchestrator = Depends(get_orchestrator),
     settings: Settings = Depends(get_app_settings),
+    _license: None = Depends(require_active_license),
 ) -> ReindexCorpusResponse:
     """Queue all ready documents for background re-indexing under the active sparse/dense profile."""
     queued_count, skipped_count = await queue_documents_for_reindex(
@@ -183,8 +235,11 @@ async def update_compute_profile(
     qdrant: AsyncQdrantClient = Depends(get_qdrant),
     orchestrator: IngestionOrchestrator = Depends(get_orchestrator),
     settings: Settings = Depends(get_app_settings),
+    license_guard: LicenseGuardService = Depends(get_license_guard),
 ) -> ComputeProfileResponse:
     """Validate and persist CPU/CUDA compute profile selection with sparse-mode corpus protection."""
+    if payload.reindex_sparse:
+        await require_active_license(license_guard)
     return await update_compute_profile_settings(
         payload,
         app_state=request.app.state,

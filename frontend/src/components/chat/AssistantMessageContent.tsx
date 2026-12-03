@@ -1,10 +1,11 @@
 import React, { useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Cpu, Loader2 } from "lucide-react";
+import { Cpu, KeyRound, Loader2 } from "lucide-react";
 import { useDomainsQuery } from "../../hooks/useDomains";
 import { resolveDomainMeta } from "../../lib/domainTheme";
 import type { ChatMessage, Citation } from "../../lib/types";
+import { useWorkspace } from "../../lib/workspaceStore";
 import { AlertBanner } from "../common/AlertBanner";
 import { CitationPill } from "./CitationPill";
 import { CRAGStepper } from "./CRAGStepper";
@@ -25,6 +26,7 @@ export const AssistantMessageContent: React.FC<{
   message: ChatMessage;
 }> = ({ message }) => {
   const { data: domains = [] } = useDomainsQuery();
+  const { openSettingsModal } = useWorkspace();
 
   const citationMap = useMemo(() => {
     const map = new Map<number, Citation>();
@@ -148,8 +150,24 @@ export const AssistantMessageContent: React.FC<{
     return (
       <AlertBanner
         variant="error"
-        title="Assistant Error"
+        title={
+          message.isLicenseError
+            ? "Read-Only Mode — License Required"
+            : "Assistant Error"
+        }
         message={message.content}
+        action={
+          message.isLicenseError ? (
+            <button
+              type="button"
+              onClick={() => openSettingsModal("license")}
+              className="inline-flex items-center gap-1 rounded-md bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1 text-[11px] font-semibold text-white transition"
+            >
+              <KeyRound className="h-3 w-3" />
+              <span>Activate / Renew License</span>
+            </button>
+          ) : undefined
+        }
       />
     );
   }

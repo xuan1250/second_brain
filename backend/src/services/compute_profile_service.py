@@ -116,6 +116,11 @@ async def update_compute_profile_settings(
     probe_fn: Callable[..., Any] = probe_system_hardware,
 ) -> ComputeProfileResponse:
     """Validate and persist CPU/CUDA compute profile selection with sparse-mode corpus protection."""
+    if payload.reindex_sparse:
+        from src.services.license_guard import enforce_write_license_on_app_state
+
+        enforce_write_license_on_app_state(app_state)
+
     paths, config = _resolve_desktop_context(settings)
     previous_profile = config.compute_profile
     previous_sparse_override = config.sparse_mode_override

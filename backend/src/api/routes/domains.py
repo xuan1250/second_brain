@@ -10,9 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.dependencies import (
     get_app_settings,
     get_db_session,
+    get_license_guard,
     get_orchestrator,
     get_qdrant,
+    require_active_license,
 )
+from src.services.license_guard import LicenseGuardService
 from src.api.routes.settings import verify_key_endpoint  # noqa: F401
 from src.api.schemas import (
     DomainCreateRequest,
@@ -74,8 +77,11 @@ async def update_domain_endpoint(
     qdrant: AsyncQdrantClient = Depends(get_qdrant),
     orchestrator: IngestionOrchestrator = Depends(get_orchestrator),
     settings: Settings = Depends(get_app_settings),
+    license_guard: LicenseGuardService = Depends(get_license_guard),
 ) -> DomainItemResponse:
     """Update domain attributes, locking system starter domain invariants and scheduling optional re-indexing."""
+    if payload.re_index:
+        await require_active_license(license_guard)
     return await update_domain_and_schedule_reindex(
         slug=slug,
         payload=payload,
@@ -98,8 +104,11 @@ async def delete_domain_endpoint(
     qdrant: AsyncQdrantClient = Depends(get_qdrant),
     orchestrator: IngestionOrchestrator = Depends(get_orchestrator),
     settings: Settings = Depends(get_app_settings),
+    license_guard: LicenseGuardService = Depends(get_license_guard),
 ) -> DomainDeleteResponse:
     """Delete a custom domain and atomically reassign documents and vectors, checking in-flight guards."""
+    if re_index:
+        await require_active_license(license_guard)
     return await delete_domain_and_schedule_reindex(
         slug=slug,
         target_domain=target_domain,

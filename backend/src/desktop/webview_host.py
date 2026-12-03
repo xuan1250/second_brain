@@ -82,11 +82,22 @@ def navigate_window(app: DesktopApp, url: str) -> None:
     try:
         window.load_url(url)
     except Exception as exc:
-        app._log(logging.WARNING, "Failed to navigate WebView2 to %s: %s", url, exc)
+        safe_url = url.split("?", 1)[0]
+        app._log(logging.WARNING, "Failed to navigate WebView2 to %s: %s", safe_url, exc)
 
 
 def pick_models_folder(app: DesktopApp) -> dict[str, Any]:
     """Open native folder dialog and import pre-cached models via `import_local_models_dir`."""
+    from src.desktop.workflows import is_prebootstrap_license_blocked
+
+    if is_prebootstrap_license_blocked(app):
+        return {
+            "ok": False,
+            "cancelled": False,
+            "error_category": "license_required",
+            "error": "Activate a license key or start a 14-day free trial before importing offline models.",
+        }
+
     window = app._window
     if window is None:
         return {"ok": False, "cancelled": True, "error": "Desktop window is not active."}
@@ -156,7 +167,8 @@ def open_workspace(app: DesktopApp) -> dict[str, Any]:
                 }
             app.supervisor.start()
         app._bridge_mode = "setup"
-        navigate_window(app, app.supervisor.api_url)
+        auth_url = app.supervisor.build_authenticated_workspace_url()
+        navigate_window(app, auth_url)
         return {"ok": True, "url": app.supervisor.api_url}
     except Exception as exc:
         app._log_exception("Failed to open workspace")
@@ -193,7 +205,12 @@ def focus_window(app: DesktopApp) -> None:
         return
 
     if app._using_edge_fallback and app._fallback_url:
-        launch_edge_app(app, app._fallback_url)
+        target = (
+            app.supervisor.build_authenticated_workspace_url()
+            if app.supervisor.is_backend_running
+            else app._fallback_url
+        )
+        launch_edge_app(app, target)
 
 
 def open_hardware_mode(app: DesktopApp) -> None:
@@ -209,6 +226,22 @@ def open_hardware_mode(app: DesktopApp) -> None:
     if app._using_edge_fallback:
         app.tray.notify(
             "Hardware & Compute Mode requires the embedded WebView2 window.",
+            title="Second Brain",
+        )
+
+
+def open_license_mode(app: DesktopApp) -> None:
+    """Switch window to `setup_ui.html?mode=license` and bring it to foreground."""
+    app._bridge_mode = "license"
+    license_url = app.setup_ui_url(mode="license")
+    if app._window is not None:
+        navigate_window(app, license_url)
+        focus_window(app)
+        return
+
+    if app._using_edge_fallback:
+        app.tray.notify(
+            "License & Account management is available inside Settings -> License & Plan.",
             title="Second Brain",
         )
 
@@ -278,7 +311,8 @@ def launch_edge_app(app: DesktopApp, target_url: str) -> None:
         )
         return
 
-    app._log(logging.WARNING, "msedge.exe not found; falling back to default web browser for %s", target_url)
+    safe_url = target_url.split("?", 1)[0]
+    app._log(logging.WARNING, "msedge.exe not found; falling back to default web browser for %s", safe_url)
     app_mod.webbrowser.open(target_url)
 
 

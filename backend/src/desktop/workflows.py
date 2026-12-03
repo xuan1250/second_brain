@@ -31,6 +31,22 @@ def get_qdrant_collection_name() -> str:
         return "second_brain_knowledge"
 
 
+def has_ready_models(app: DesktopApp) -> bool:
+    """Return True when models_ready is persisted and all 6 model caches verify on disk."""
+    if not app.config.models_ready:
+        return False
+    status = app.bootstrap.inspect_models_status()
+    return bool(status.get("models_ready"))
+
+
+def is_prebootstrap_license_blocked(app: DesktopApp) -> bool:
+    """Gate uninitialized installs (or missing model repair) behind an active license."""
+    if has_ready_models(app):
+        return False
+    summary = app.license_service.get_status_summary()
+    return summary.get("state") != "active"
+
+
 def needs_bootstrap(app: DesktopApp) -> bool:
     """Determine whether first-run runtime/model setup must gate sidecar startup."""
     if not app.config.models_ready:
@@ -105,6 +121,7 @@ def get_initial_state(app: DesktopApp) -> dict[str, Any]:
             progress_model_map[key] = "cached" if item_dict.get("cached") else "pending"
 
     app._progress_store.sync_model_states_if_idle(progress_model_map)
+    license_summary = app.license_service.get_status_summary()
 
     return {
         "mode": app._bridge_mode,
@@ -124,6 +141,7 @@ def get_initial_state(app: DesktopApp) -> dict[str, Any]:
         "total_size_mb": float(models_status.get("total_size_mb", 0.0)),
         "hardware": hw_report.model_dump(),
         "models": serialized_models,
+        "license": license_summary,
         "progress": app.get_progress(),
     }
 
@@ -200,7 +218,9 @@ __all__ = [
     "_run_compute_stage",
     "get_initial_state",
     "get_qdrant_collection_name",
+    "has_ready_models",
     "inspect_collection_sparse_mode_sync",
+    "is_prebootstrap_license_blocked",
     "launch_guarded_worker",
     "needs_bootstrap",
     "rollback_compute_config",

@@ -3,12 +3,14 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  KeyRound,
   Loader2,
   RotateCcw,
   X,
 } from "lucide-react";
 import type { UploadItem } from "../../hooks/useUploadQueue";
 import { formatBytes } from "../../lib/format";
+import { useWorkspace } from "../../lib/workspaceStore";
 
 export interface UploadQueueListProps {
   queue: UploadItem[];
@@ -23,6 +25,8 @@ export const UploadQueueList: React.FC<UploadQueueListProps> = ({
   onRemove,
   onClearCompleted,
 }) => {
+  const { openSettingsModal } = useWorkspace();
+
   if (queue.length === 0) return null;
 
   const hasCompleted = queue.some((q) => q.status === "success");
@@ -85,10 +89,21 @@ export const UploadQueueList: React.FC<UploadQueueListProps> = ({
             <div className="flex items-center gap-1 shrink-0">
               {item.status === "error" && (
                 <>
+                  {item.isLicenseError && (
+                    <button
+                      type="button"
+                      onClick={() => openSettingsModal("license")}
+                      title={item.error || "License required"}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition"
+                    >
+                      <KeyRound className="h-2.5 w-2.5" />
+                      Activate / Renew License
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => onRetry(item.id)}
-                    title="Retry upload"
+                    title={item.error || "Retry upload"}
                     className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 transition"
                   >
                     <RotateCcw className="h-2.5 w-2.5" />

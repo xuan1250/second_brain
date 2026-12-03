@@ -12,6 +12,7 @@ import {
   fetchDocumentMarkdown,
   fetchDocuments,
   fetchSystemStats,
+  isLicenseRequiredError,
   type ListDocumentsParams,
   pauseIngestion,
   resumeIngestion,
@@ -117,6 +118,11 @@ export function useApproveClassificationMutation() {
     onSuccess: (_data, variables) => {
       invalidateDocumentQueries(queryClient, variables.docId);
     },
+    onError: (err) => {
+      if (isLicenseRequiredError(err)) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.license() });
+      }
+    },
   });
 }
 
@@ -126,6 +132,11 @@ export function useApproveBatchMutation() {
     mutationFn: (docIds: string[]) => approveBatchClassifications(docIds),
     onSuccess: () => {
       invalidateDocumentQueries(queryClient);
+    },
+    onError: (err) => {
+      if (isLicenseRequiredError(err)) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.license() });
+      }
     },
   });
 }
@@ -193,6 +204,11 @@ export function useRetryDocumentMutation() {
     onSuccess: (_data, variables) => {
       invalidateDocumentQueries(queryClient, variables.docId);
     },
+    onError: (err) => {
+      if (isLicenseRequiredError(err)) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.license() });
+      }
+    },
   });
 }
 
@@ -212,6 +228,11 @@ export function useResumeIngestionMutation() {
     mutationFn: () => resumeIngestion(),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.systemStats() });
+    },
+    onError: (err) => {
+      if (isLicenseRequiredError(err)) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.license() });
+      }
     },
   });
 }

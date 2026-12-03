@@ -604,6 +604,48 @@
     .hidden {
       display: none !important;
     }
+
+    .license-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .license-input {
+      flex: 1;
+      min-width: 220px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-deep);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      letter-spacing: 0.04em;
+    }
+
+    .license-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    @media (max-width: 780px) {
+      .license-meta-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.16);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.28);
+    }
   </style>
 </head>
 <body>
@@ -671,7 +713,81 @@
 
     <div id="global-alerts" class="alerts hidden"></div>
 
-    <div class="grid-top">
+    <!-- 0. License Activation & Account Card -->
+    <section class="card" id="license-card" aria-labelledby="license-heading">
+      <div class="card-title-row">
+        <h2 class="card-title" id="license-heading">Step 0 — License Activation &amp; 14-Day Trial</h2>
+        <span id="license-status-pill" class="pill pill-warn">Checking License...</span>
+      </div>
+
+      <div id="license-message-box" class="alert alert-info hidden"></div>
+
+      <div id="license-meta-grid" class="license-meta-grid hidden">
+        <div class="hw-item">
+          <div class="hw-label"><span>Plan</span></div>
+          <div class="hw-value" id="lic-plan-val">—</div>
+        </div>
+        <div class="hw-item">
+          <div class="hw-label"><span>Key / Account</span></div>
+          <div class="hw-value" id="lic-key-val">—</div>
+        </div>
+        <div class="hw-item">
+          <div class="hw-label"><span>Seats Used</span></div>
+          <div class="hw-value" id="lic-seats-val">—</div>
+        </div>
+        <div class="hw-item">
+          <div class="hw-label"><span>License Expiry</span></div>
+          <div class="hw-value" id="lic-expiry-val">—</div>
+        </div>
+      </div>
+
+      <div class="license-row">
+        <input
+          type="text"
+          id="license-key-input"
+          class="license-input"
+          placeholder="SB-XXXX-XXXX-XXXX-XXXX"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button type="button" class="btn btn-primary" id="btn-activate-key" disabled>
+          Activate Key
+        </button>
+        <button type="button" class="btn btn-success" id="btn-start-trial" disabled>
+          Start 14-Day Free Trial
+        </button>
+        <button type="button" class="btn hidden" id="btn-recover-trial">
+          Recover Existing Trial
+        </button>
+      </div>
+
+      <div class="actions" style="padding-top: 0;">
+        <div class="actions-left">
+          <button type="button" class="btn hidden" id="btn-refresh-license">
+            Refresh License Status
+          </button>
+          <button type="button" class="btn" id="btn-buy-license" disabled>
+            Buy / Renew License
+          </button>
+        </div>
+        <div class="actions-right">
+          <button type="button" class="btn btn-danger hidden" id="btn-deactivate-license">
+            Deactivate This PC
+          </button>
+        </div>
+      </div>
+
+      <div id="license-deactivate-confirm" class="alert alert-warn hidden">
+        <strong>Confirm Seat Deactivation:</strong>
+        <span>Deactivating frees 1 seat on your license and switches this PC to Read-Only Mode. Your local documents remain safe and readable.</span>
+        <div class="actions-left" style="margin-top: 8px;">
+          <button type="button" class="btn btn-danger" id="btn-confirm-deactivate">Confirm Deactivate</button>
+          <button type="button" class="btn" id="btn-cancel-deactivate">Cancel</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="grid-top" id="setup-hardware-grid">
       <!-- 1. Detected Machine Hardware Card -->
       <section class="card" aria-labelledby="hw-heading">
         <div class="card-title-row">
@@ -779,7 +895,7 @@
     </div>
 
     <!-- 3. Model & Runtime Bootstrap Checklist -->
-    <section class="card" aria-labelledby="checklist-heading">
+    <section class="card" id="checklist-card" aria-labelledby="checklist-heading">
       <div class="card-title-row">
         <h2 class="card-title" id="checklist-heading">Runtime Verification &amp; Offline AI Models</h2>
         <span id="models-dir-label" class="hw-sub" style="font-family: var(--font-mono);"></span>
@@ -791,7 +907,7 @@
             <span class="status-dot"></span>
             <div>
               <div class="check-title">C-Extension Self-Test</div>
-              <div class="check-sub">Verifies torch, onnxruntime, pymupdf, pandas, cv2, laya</div>
+              <div class="check-sub">Verifies torch, onnxruntime, pypdfium2, pandas, cv2, laya</div>
             </div>
           </div>
           <span class="check-badge">Pending</span>
@@ -966,7 +1082,27 @@
         statusLog: document.getElementById("status-log"),
         btnPickFolder: document.getElementById("btn-pick-folder"),
         btnReturnWorkspace: document.getElementById("btn-return-workspace"),
-        btnStartSetup: document.getElementById("btn-start-setup")
+        btnStartSetup: document.getElementById("btn-start-setup"),
+        setupHardwareGrid: document.getElementById("setup-hardware-grid"),
+        checklistCard: document.getElementById("checklist-card"),
+        licenseCard: document.getElementById("license-card"),
+        licenseStatusPill: document.getElementById("license-status-pill"),
+        licenseMessageBox: document.getElementById("license-message-box"),
+        licenseMetaGrid: document.getElementById("license-meta-grid"),
+        licPlanVal: document.getElementById("lic-plan-val"),
+        licKeyVal: document.getElementById("lic-key-val"),
+        licSeatsVal: document.getElementById("lic-seats-val"),
+        licExpiryVal: document.getElementById("lic-expiry-val"),
+        licenseKeyInput: document.getElementById("license-key-input"),
+        btnActivateKey: document.getElementById("btn-activate-key"),
+        btnStartTrial: document.getElementById("btn-start-trial"),
+        btnRecoverTrial: document.getElementById("btn-recover-trial"),
+        btnRefreshLicense: document.getElementById("btn-refresh-license"),
+        btnBuyLicense: document.getElementById("btn-buy-license"),
+        btnDeactivateLicense: document.getElementById("btn-deactivate-license"),
+        licenseDeactivateConfirm: document.getElementById("license-deactivate-confirm"),
+        btnConfirmDeactivate: document.getElementById("btn-confirm-deactivate"),
+        btnCancelDeactivate: document.getElementById("btn-cancel-deactivate")
       };
 
       function appendLog(line) {
@@ -1092,8 +1228,19 @@
           return;
         }
 
-        el.btnPickFolder.disabled = false;
+        const lic = state.initial.license || {};
+        const modelsReady = Boolean(state.initial.models_ready);
+        const licenseActive = lic.state === "active";
+        const preBootstrapBlocked = !modelsReady && !licenseActive;
+
+        el.btnPickFolder.disabled = preBootstrapBlocked;
         el.btnReturnWorkspace.disabled = false;
+
+        if (preBootstrapBlocked) {
+          el.btnStartSetup.disabled = true;
+          el.btnStartSetup.textContent = "Activate License or Trial First";
+          return;
+        }
 
         const hw = state.initial.hardware || {};
         const hasBlockers = Array.isArray(hw.blockers) && hw.blockers.length > 0;
@@ -1116,6 +1263,79 @@
           el.btnStartSetup.textContent = isRetry ? "Retry Switch" : "Apply Compute Mode";
         } else {
           el.btnStartSetup.textContent = isRetry ? "Retry Setup" : "Start Setup";
+        }
+      }
+
+      function setLicenseMessage(msg, tone) {
+        if (!msg) {
+          el.licenseMessageBox.classList.add("hidden");
+          el.licenseMessageBox.textContent = "";
+          return;
+        }
+        el.licenseMessageBox.className = "alert " + (tone || "alert-info");
+        el.licenseMessageBox.textContent = msg;
+        el.licenseMessageBox.classList.remove("hidden");
+      }
+
+      function renderLicense(lic, messageOverride, messageTone) {
+        const info = lic || { state: "unlicensed", reason: "missing" };
+        el.btnActivateKey.disabled = false;
+        el.btnBuyLicense.disabled = !info.purchase_url;
+        el.licenseDeactivateConfirm.classList.add("hidden");
+
+        if (info.state === "active") {
+          const label = info.plan === "trial"
+            ? "14-Day Trial Active" + (info.offline_grace ? " (Offline Grace)" : "")
+            : "License Active" + (info.offline_grace ? " (Offline Grace)" : "");
+          setPill(el.licenseStatusPill, label, "pill-success");
+          el.btnStartTrial.classList.add("hidden");
+          el.btnRecoverTrial.classList.add("hidden");
+          el.btnRefreshLicense.classList.remove("hidden");
+          el.btnDeactivateLicense.classList.remove("hidden");
+        } else if (info.state === "read_only") {
+          setPill(el.licenseStatusPill, "Read-Only (" + (info.reason || "inactive") + ")", "pill-danger");
+          el.btnStartTrial.classList.toggle("hidden", info.plan === "trial" || info.reason === "deactivated");
+          el.btnStartTrial.disabled = false;
+          el.btnRefreshLicense.classList.remove("hidden");
+          el.btnDeactivateLicense.classList.add("hidden");
+        } else {
+          setPill(el.licenseStatusPill, "Activation Required", "pill-warn");
+          el.btnStartTrial.classList.remove("hidden");
+          el.btnStartTrial.disabled = false;
+          el.btnRefreshLicense.classList.add("hidden");
+          el.btnDeactivateLicense.classList.add("hidden");
+        }
+
+        const hasMeta = Boolean(info.plan || info.masked_key);
+        el.licenseMetaGrid.classList.toggle("hidden", !hasMeta);
+        if (hasMeta) {
+          el.licPlanVal.textContent = info.plan ? String(info.plan).toUpperCase() : "—";
+          el.licKeyVal.textContent = info.masked_key || "—";
+          el.licSeatsVal.textContent =
+            info.seats_used != null && info.max_devices != null
+              ? info.seats_used + " / " + info.max_devices + " PCs"
+              : "—";
+          el.licExpiryVal.textContent = info.license_expires_at
+            ? (info.days_remaining != null ? info.days_remaining + " day(s) left" : String(info.license_expires_at).slice(0, 10))
+            : (info.plan === "perpetual" ? "Perpetual" : "—");
+        }
+
+        if (messageOverride) {
+          setLicenseMessage(messageOverride, messageTone || "alert-info");
+        } else if (info.state === "read_only") {
+          const reasonCopy = {
+            deactivated: "This PC was deactivated. Activate a license key (or switch keys) to restore ingestion and chat.",
+            revoked: "This license was revoked. Existing local documents remain readable; activate an active key to resume writes.",
+            license_expired: "Your trial or subscription period ended. Existing local documents remain safe and readable; renew or enter a key to resume writes.",
+            lease_expired: "Offline 24-hour lease expired. Click Refresh License Status while online or activate a license key.",
+            clock_tampered: "System clock rollback detected. Connect online and click Refresh License Status to resynchronize.",
+            corrupt_storage: "Local license storage could not be verified. Re-enter your license key (or recover trial) to continue."
+          };
+          setLicenseMessage(reasonCopy[info.reason] || "Read-Only Mode active.", "alert-warn");
+        } else if (info.state === "unlicensed") {
+          setLicenseMessage("Enter your license key or start a 14-day free trial (1 per PC) to unlock model setup and AI features.", "alert-info");
+        } else {
+          setLicenseMessage("License verified. Switching to a different key does not automatically deactivate the previous key's seat.", "alert-success");
         }
       }
 
@@ -1292,9 +1512,20 @@
       function applyInitialState(data) {
         state.initial = data;
         const urlMode = getUrlModeParam();
-        state.mode = urlMode === "switch" || data.mode === "switch" ? "switch" : "setup";
+        const rawMode = urlMode || data.mode || "setup";
+        state.mode = rawMode === "switch" ? "switch" : rawMode === "license" ? "license" : "setup";
 
-        if (state.mode === "switch") {
+        const isLicenseOnly = state.mode === "license";
+        el.setupHardwareGrid.classList.toggle("hidden", isLicenseOnly);
+        el.checklistCard.classList.toggle("hidden", isLicenseOnly);
+
+        if (state.mode === "license") {
+          el.pageTitle.textContent = "Second Brain — License & Account";
+          el.pageSubtitle.textContent = "Activate a license key, start a 14-day trial, refresh your 24h lease, or deactivate this PC seat.";
+          setPill(el.modePill, "License & Account", "pill-sky");
+          el.btnReturnWorkspace.classList.toggle("hidden", !data.models_ready);
+          state.selectedProfile = data.active_profile || "cpu";
+        } else if (state.mode === "switch") {
           el.pageTitle.textContent = "Second Brain — Hardware & Compute Mode";
           el.pageSubtitle.textContent = "Safely switch between CPU and NVIDIA CUDA 12.4 runtimes while preserving your corpus sparse index.";
           setPill(el.modePill, "Compute Switcher", "pill-sky");
@@ -1307,6 +1538,8 @@
           el.btnReturnWorkspace.classList.toggle("hidden", !data.backend_running);
           state.selectedProfile = (data.hardware && data.hardware.recommended_profile) || data.active_profile || "cpu";
         }
+
+        renderLicense(data.license);
 
         setPill(
           el.activeProfilePill,
@@ -1480,6 +1713,122 @@
         state.forceCuda = Boolean(el.forceCudaCheckbox.checked);
         syncProfileSelectionUI();
       });
+
+      async function handleActivateKey() {
+        if (!window.pywebview || !window.pywebview.api) return;
+        const key = (el.licenseKeyInput.value || "").trim();
+        if (!key) {
+          setLicenseMessage("Please enter a license key (SB-XXXX-XXXX-XXXX-XXXX).", "alert-danger");
+          return;
+        }
+        el.btnActivateKey.disabled = true;
+        try {
+          const res = await window.pywebview.api.activate_license(key);
+          if (res && res.license) {
+            state.initial = Object.assign({}, state.initial || {}, { license: res.license });
+            renderLicense(
+              res.license,
+              res.ok ? "License key activated! You can now continue setup or open the workspace." : (res.message || "Activation failed."),
+              res.ok ? "alert-success" : "alert-danger"
+            );
+            updatePrimaryButtonLabel(false);
+          }
+        } catch (err) {
+          setLicenseMessage(err && err.message ? err.message : String(err), "alert-danger");
+        } finally {
+          el.btnActivateKey.disabled = false;
+        }
+      }
+
+      async function handleStartTrial(recover) {
+        if (!window.pywebview || !window.pywebview.api) return;
+        el.btnStartTrial.disabled = true;
+        el.btnRecoverTrial.disabled = true;
+        try {
+          const res = await window.pywebview.api.start_trial(Boolean(recover));
+          if (res && res.license) {
+            state.initial = Object.assign({}, state.initial || {}, { license: res.license });
+            if (!res.ok && (res.error_code === "trial_already_claimed" || res.error_code === "trial_deactivated")) {
+              el.btnRecoverTrial.classList.remove("hidden");
+            }
+            renderLicense(
+              res.license,
+              res.ok ? "14-day free trial activated!" : (res.message || "Could not start trial."),
+              res.ok ? "alert-success" : "alert-warn"
+            );
+            updatePrimaryButtonLabel(false);
+          }
+        } catch (err) {
+          setLicenseMessage(err && err.message ? err.message : String(err), "alert-danger");
+        } finally {
+          el.btnStartTrial.disabled = false;
+          el.btnRecoverTrial.disabled = false;
+        }
+      }
+
+      async function handleRefreshLicense() {
+        if (!window.pywebview || !window.pywebview.api) return;
+        el.btnRefreshLicense.disabled = true;
+        try {
+          const res = await window.pywebview.api.refresh_license();
+          if (res && res.license) {
+            state.initial = Object.assign({}, state.initial || {}, { license: res.license });
+            renderLicense(
+              res.license,
+              res.ok ? "License status refreshed online." : (res.message || "License status updated."),
+              res.ok ? "alert-success" : "alert-warn"
+            );
+            updatePrimaryButtonLabel(false);
+          }
+        } catch (err) {
+          setLicenseMessage(err && err.message ? err.message : String(err), "alert-danger");
+        } finally {
+          el.btnRefreshLicense.disabled = false;
+        }
+      }
+
+      async function handleConfirmDeactivate() {
+        if (!window.pywebview || !window.pywebview.api) return;
+        el.btnConfirmDeactivate.disabled = true;
+        try {
+          const res = await window.pywebview.api.deactivate_license();
+          if (res && res.license) {
+            state.initial = Object.assign({}, state.initial || {}, { license: res.license });
+            renderLicense(
+              res.license,
+              res.ok ? "Seat released on server. This PC is now in Read-Only Mode." : (res.message || "Deactivation failed."),
+              res.ok ? "alert-warn" : "alert-danger"
+            );
+            updatePrimaryButtonLabel(false);
+          }
+        } catch (err) {
+          setLicenseMessage(err && err.message ? err.message : String(err), "alert-danger");
+        } finally {
+          el.btnConfirmDeactivate.disabled = false;
+          el.licenseDeactivateConfirm.classList.add("hidden");
+        }
+      }
+
+      function handleBuyLicense() {
+        if (!window.pywebview || !window.pywebview.api) return;
+        const url = state.initial && state.initial.license && state.initial.license.purchase_url;
+        if (url) {
+          window.pywebview.api.open_external_url(url);
+        }
+      }
+
+      el.btnActivateKey.addEventListener("click", handleActivateKey);
+      el.btnStartTrial.addEventListener("click", function () { handleStartTrial(false); });
+      el.btnRecoverTrial.addEventListener("click", function () { handleStartTrial(true); });
+      el.btnRefreshLicense.addEventListener("click", handleRefreshLicense);
+      el.btnBuyLicense.addEventListener("click", handleBuyLicense);
+      el.btnDeactivateLicense.addEventListener("click", function () {
+        el.licenseDeactivateConfirm.classList.remove("hidden");
+      });
+      el.btnCancelDeactivate.addEventListener("click", function () {
+        el.licenseDeactivateConfirm.classList.add("hidden");
+      });
+      el.btnConfirmDeactivate.addEventListener("click", handleConfirmDeactivate);
 
       el.btnStartSetup.addEventListener("click", handleStartOrSwitch);
       el.btnPickFolder.addEventListener("click", handlePickModelsFolder);

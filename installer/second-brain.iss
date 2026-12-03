@@ -21,7 +21,7 @@ DefaultDirName={autopf}\SecondBrain
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=no
 AppMutex=Local\SecondBrainDesktopMutex
-LicenseFile=THIRD_PARTY_NOTICES.txt
+LicenseFile=EULA.txt
 OutputDir=..\dist
 OutputBaseFilename=SecondBrain-Setup-x64
 Compression=lzma2/normal
@@ -1057,8 +1057,8 @@ end;
 procedure PersistDesktopConfigJson();
 var
   ConfigDir, ConfigPath, ExistingJson, SelectedProfile: string;
-  SparseOverride, DataDirOverride, OutJson: string;
-  SparseFound, SparseIsNull, DataFound, DataIsNull: Boolean;
+  SparseOverride, DataDirOverride, LicenseUrlOverride, OutJson: string;
+  SparseFound, SparseIsNull, DataFound, DataIsNull, LicenseUrlFound, LicenseUrlIsNull: Boolean;
   ModelsReady, CudaReady, ShowTrayHint: Boolean;
   PreferredPort, PreferredQdrantPort: Integer;
 begin
@@ -1072,6 +1072,9 @@ begin
   DataFound := False;
   DataIsNull := True;
   DataDirOverride := '';
+  LicenseUrlFound := False;
+  LicenseUrlIsNull := True;
+  LicenseUrlOverride := '';
   ModelsReady := False;
   CudaReady := False;
   PreferredPort := 8000;
@@ -1082,6 +1085,7 @@ begin
   begin
     SparseOverride := ExtractJsonStringField(ExistingJson, 'sparse_mode_override', SparseFound, SparseIsNull);
     DataDirOverride := ExtractJsonStringField(ExistingJson, 'data_dir_override', DataFound, DataIsNull);
+    LicenseUrlOverride := ExtractJsonStringField(ExistingJson, 'license_server_url', LicenseUrlFound, LicenseUrlIsNull);
     ModelsReady := ExtractJsonBoolField(ExistingJson, 'models_ready', False);
     CudaReady := ExtractJsonBoolField(ExistingJson, 'cuda_runtime_ready', False) and
       FileExists(ExpandConstant('{localappdata}\SecondBrain\runtime\venv\Scripts\python.exe'));
@@ -1099,6 +1103,7 @@ begin
     '  "compute_profile": "' + SelectedProfile + '",' + #13#10 +
     '  "sparse_mode_override": ' + FormatNullableJsonString(SparseFound, SparseIsNull, SparseOverride) + ',' + #13#10 +
     '  "data_dir_override": ' + FormatNullableJsonString(DataFound, DataIsNull, DataDirOverride) + ',' + #13#10 +
+    '  "license_server_url": ' + FormatNullableJsonString(LicenseUrlFound, LicenseUrlIsNull, LicenseUrlOverride) + ',' + #13#10 +
     '  "models_ready": ' + BoolToJson(ModelsReady) + ',' + #13#10 +
     '  "cuda_runtime_ready": ' + BoolToJson(CudaReady) + ',' + #13#10 +
     '  "last_installed_version": "' + JsonEscape('{#MyAppVersion}') + '",' + #13#10 +
@@ -1280,6 +1285,7 @@ begin
 
   if DirExists(DataDir) then
     DelTree(DataDir, True, True, True);
+  { Preserve config\license.bin and desktop_config.json across upgrades and standard uninstalls; remove only on explicit Purge /PURGE=1 }
   if DirExists(ConfigDir) then
     DelTree(ConfigDir, True, True, True);
   if DirExists(UserRoot) then

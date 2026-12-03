@@ -23,6 +23,7 @@ from src.api.dependencies import (
     get_shared_embedder,
     get_shared_reranker,
     get_shared_sparse_encoder,
+    require_active_license,
 )
 from src.api.schemas import (
     ChatMessagePayload,
@@ -124,6 +125,7 @@ async def chat_completions(
     checkpointer: BaseCheckpointSaver = Depends(get_active_checkpointer),
     session_factory: async_sessionmaker[AsyncSession] = Depends(get_db_session_factory),
     settings: Settings = Depends(get_app_settings),
+    _license: None = Depends(require_active_license),
 ) -> StreamingResponse:
     """Stream Corrective RAG reasoning steps, citations, and synthesized answer tokens via SSE."""
     active_thread_id = (payload.thread_id or "").strip() or uuid.uuid4().hex

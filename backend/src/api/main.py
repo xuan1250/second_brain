@@ -2,18 +2,29 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from qdrant_client import AsyncQdrantClient
+from starlette.datastructures import Headers
 
-from src.api.routes import chat, documents, domains, settings as settings_routes, system
+from src.api.desktop_auth import (
+    DESKTOP_SESSION_COOKIE,
+    DESKTOP_TOKEN_HEADER,
+    derive_session_cookie_value,
+    get_desktop_token,
+)
+from src.api.routes import chat, documents, domains, license as license_routes, settings as settings_routes, system
+from src.services.license_guard import LicenseGuardService
 from src.config import get_settings, load_settings
 from src.db.qdrant import backfill_qdrant_legacy_payloads, get_qdrant_client, init_qdrant_collection
 from src.db.session import close_engine, create_engine, create_session_factory, init_db, set_engine_state
@@ -38,9 +49,17 @@ DEFAULT_CORS_ORIGINS: list[str] = [
 
 
 def resolve_cors_origins() -> list[str]:
-    """Resolve allowed CORS origins merging defaults with optional comma-separated CORS_ORIGINS env."""
-    origins = list(DEFAULT_CORS_ORIGINS)
+    """Resolve allowed CORS origins merging defaults unless scoped strictly by desktop loopback auth."""
     extra = os.environ.get("CORS_ORIGINS")
+    if get_desktop_token() and extra:
+        scoped: list[str] = []
+        for origin in extra.split(","):
+            cleaned = origin.strip().rstrip("/")
+            if cleaned and cleaned not in scoped:
+                scoped.append(cleaned)
+        if scoped:
+            return scoped
+    origins = list(DEFAULT_CORS_ORIGINS)
     if extra:
         for origin in extra.split(","):
             cleaned = origin.strip().rstrip("/")
@@ -50,6 +69,63 @@ def resolve_cors_origins() -> list[str]:
 
 
 CORS_ORIGINS: list[str] = resolve_cors_origins()
+
+
+class DesktopLoopbackAuthMiddleware:
+    """Enforce per-launch loopback token/cookie auth on `/api/*` when `SECOND_BRAIN_DESKTOP_TOKEN` is set."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        desktop_token = get_desktop_token()
+        if not desktop_token:
+            await self.app(scope, receive, send)
+            return
+
+        method = str(scope.get("method") or "GET").upper()
+        path = str(scope.get("path") or "/")
+        if (
+            method == "OPTIONS"
+            or not path.startswith("/api/")
+            or path in ("/api/v1/system/health", "/api/v1/system/desktop-auth")
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        headers = Headers(scope=scope)
+        header_token = (headers.get(DESKTOP_TOKEN_HEADER) or "").strip()
+        if header_token and hmac.compare_digest(header_token, desktop_token):
+            await self.app(scope, receive, send)
+            return
+
+        cookie_header = headers.get("cookie") or ""
+        if cookie_header:
+            cookies = SimpleCookie()
+            try:
+                cookies.load(cookie_header)
+            except Exception:
+                cookies = SimpleCookie()
+            morsel = cookies.get(DESKTOP_SESSION_COOKIE)
+            expected_cookie = derive_session_cookie_value(desktop_token)
+            if morsel is not None and hmac.compare_digest(morsel.value, expected_cookie):
+                await self.app(scope, receive, send)
+                return
+
+        response = JSONResponse(
+            status_code=401,
+            content={
+                "detail": {
+                    "code": "desktop_auth_required",
+                    "message": "Desktop loopback session authentication required.",
+                }
+            },
+        )
+        await response(scope, receive, send)
 
 
 def mount_frontend_if_present(app: FastAPI, dist_dir: Path) -> bool:
@@ -145,7 +221,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         use_process_pool=use_pool,
     )
 
-    # 7. Populate app.state and mount frontend static bundle if present
+    # 7. Populate app.state, start license heartbeat (when enforced), and mount frontend
+    preconfigured_guard: LicenseGuardService | None = getattr(app.state, "license_guard", None)
+    license_guard = preconfigured_guard or LicenseGuardService(settings=settings)
+
     app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = session_factory
@@ -155,13 +234,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.reranker = reranker
     app.state.checkpointer = checkpointer
     app.state.orchestrator = orchestrator
+    app.state.license_guard = license_guard
+    app.state.consumed_desktop_nonces = {}
     app.state.background_tasks: set[asyncio.Task[Any]] = set()
 
+    license_guard.start_heartbeat()
     mount_frontend_if_present(app, settings.frontend_dist_dir)
 
     try:
         yield
     finally:
+        await license_guard.stop_heartbeat()
+
         # Drain in-flight background ingestion tasks before closing stores
         bg_tasks: set[asyncio.Task[Any]] = getattr(app.state, "background_tasks", set())
         if bg_tasks:
@@ -192,6 +276,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    application.add_middleware(DesktopLoopbackAuthMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=CORS_ORIGINS,
@@ -205,6 +290,7 @@ def create_app() -> FastAPI:
     application.include_router(settings_routes.router, prefix="/api/v1")
     application.include_router(chat.router, prefix="/api/v1")
     application.include_router(system.router, prefix="/api/v1")
+    application.include_router(license_routes.router, prefix="/api/v1")
 
     settings = get_settings()
     mount_frontend_if_present(application, settings.frontend_dist_dir)

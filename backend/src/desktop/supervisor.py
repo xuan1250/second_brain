@@ -3,15 +3,18 @@ from __future__ import annotations
 
 import logging
 import os
+import secrets
 import subprocess
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
+from src.api.desktop_auth import mint_desktop_auth_code
 from src.desktop.config import (
     DesktopConfig,
     DesktopPaths,
@@ -20,6 +23,7 @@ from src.desktop.config import (
 )
 from src.desktop.env import CREATE_NO_WINDOW, build_model_cache_env
 from src.desktop.job_object import WindowsJobObject
+from src.desktop.licensing import resolve_license_server_url
 from src.desktop.logging_utils import acquire_log_handler, release_log_handler
 from src.desktop.supervisor_process import (
     spawn_pipe_reader,
@@ -92,11 +96,17 @@ class SidecarSupervisor:
         self._log_handlers: dict[str, RotatingFileHandler] = {}
         self._log_paths: dict[str, Path] = {}
         self._lock = threading.RLock()
+        self.desktop_token: str = secrets.token_urlsafe(32)
 
     @property
     def api_url(self) -> str:
         """Return loopback base URL for FastAPI and React SPA."""
         return f"http://127.0.0.1:{self.api_port}"
+
+    def build_authenticated_workspace_url(self) -> str:
+        """Mint a short-lived one-time URL authenticating WebView2/Edge onto loopback FastAPI."""
+        code = mint_desktop_auth_code(self.desktop_token)
+        return f"{self.api_url}/api/v1/system/desktop-auth?code={urllib.parse.quote(code, safe='')}"
 
     @property
     def qdrant_url(self) -> str:
@@ -203,6 +213,9 @@ class SidecarSupervisor:
             {
                 "SECOND_BRAIN_DESKTOP_HOME": str(self.paths.user_data_dir),
                 "SECOND_BRAIN_APP_DIR": str(self.paths.app_dir),
+                "SECOND_BRAIN_DESKTOP_TOKEN": self.desktop_token,
+                "SECOND_BRAIN_LICENSE_ENFORCED": "true",
+                "SECOND_BRAIN_LICENSE_SERVER_URL": resolve_license_server_url(self.paths, self.config),
                 "DATA_DIR": str(data_root),
                 "DB_DIR": str(db_dir),
                 "FRONTEND_DIST_DIR": str(self.paths.frontend_dist_dir),

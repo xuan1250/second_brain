@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import Request
+from fastapi import Depends, HTTPException, Request
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from qdrant_client import AsyncQdrantClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -21,18 +21,21 @@ from src.ingestion.worker import IngestionOrchestrator
 from src.rag.graph import build_rag_graph, get_checkpointer
 from src.rag.reranker import FlashRankReranker, get_reranker
 from src.rag.retriever import HybridRetriever, get_active_qdrant_client
+from src.services.license_guard import LicenseGuardService, build_license_required_message
 
 __all__ = [
     "get_active_checkpointer",
     "get_app_settings",
     "get_db_session",
     "get_db_session_factory",
+    "get_license_guard",
     "get_orchestrator",
     "get_qdrant",
     "get_rag_app",
     "get_shared_embedder",
     "get_shared_reranker",
     "get_shared_sparse_encoder",
+    "require_active_license",
 ]
 
 
@@ -40,6 +43,34 @@ def get_app_settings(request: Request) -> Settings:
     """Return the active Settings instance from `app.state` or global settings."""
     state_settings = getattr(request.app.state, "settings", None)
     return state_settings if state_settings is not None else get_settings()
+
+
+def get_license_guard(request: Request) -> LicenseGuardService:
+    """Return the shared `LicenseGuardService` from `app.state`, initializing lazily if needed."""
+    guard = getattr(request.app.state, "license_guard", None)
+    if guard is not None:
+        return guard
+    guard = LicenseGuardService(settings=get_app_settings(request))
+    request.app.state.license_guard = guard
+    return guard
+
+
+async def require_active_license(
+    guard: LicenseGuardService = Depends(get_license_guard),
+) -> None:
+    """Enforce active license or trial entitlement on write/compute endpoints (HTTP 402 otherwise)."""
+    status_dict = guard.get_status()
+    if status_dict.get("enforced") and not status_dict.get("can_write"):
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "code": "license_required",
+                "state": status_dict.get("state"),
+                "status": status_dict.get("status"),
+                "reason": status_dict.get("reason"),
+                "message": build_license_required_message(status_dict),
+            },
+        )
 
 
 def get_db_session_factory(request: Request) -> async_sessionmaker[AsyncSession]:

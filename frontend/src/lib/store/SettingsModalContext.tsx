@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
 
-export type SettingsTabId = "domains" | "lexicon" | "ingestion";
+export type SettingsTabId = "domains" | "lexicon" | "ingestion" | "license";
 
 export interface SettingsModalContextValue {
   isSettingsModalOpen: boolean;

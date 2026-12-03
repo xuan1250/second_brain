@@ -95,6 +95,7 @@ class SystemTrayController:
         get_config: Callable[[], DesktopConfig] | None = None,
         on_open: Callable[[], Any] | None = None,
         on_open_hardware_mode: Callable[[], Any] | None = None,
+        on_open_license: Callable[[], Any] | None = None,
         on_reclaim_memory: Callable[[], Any] | None = None,
         on_open_data_folder: Callable[[], Any] | None = None,
         on_open_logs_folder: Callable[[], Any] | None = None,
@@ -107,6 +108,7 @@ class SystemTrayController:
         self._get_config = get_config
         self.on_open = on_open
         self.on_open_hardware_mode = on_open_hardware_mode
+        self.on_open_license = on_open_license
         self.on_reclaim_memory = on_reclaim_memory
         self.on_open_data_folder = on_open_data_folder
         self.on_open_logs_folder = on_open_logs_folder
@@ -174,6 +176,9 @@ class SystemTrayController:
     def _handle_open_hardware_mode(self, _icon: Any = None, _item: Any = None) -> None:
         self._invoke_callback(self.on_open_hardware_mode, "open_hardware_mode")
 
+    def _handle_open_license(self, _icon: Any = None, _item: Any = None) -> None:
+        self._invoke_callback(self.on_open_license, "open_license")
+
     def _handle_reclaim_memory(self, _icon: Any = None, _item: Any = None) -> None:
         self._invoke_callback(self.on_reclaim_memory, "reclaim_memory")
 
@@ -209,6 +214,7 @@ class SystemTrayController:
         return menu_cls(
             item_cls("Open Second Brain", self._handle_open, default=True),
             item_cls("Hardware & Compute Mode (CPU / CUDA)...", self._handle_open_hardware_mode),
+            item_cls("License & Account...", self._handle_open_license),
             menu_cls.SEPARATOR,
             item_cls("Reclaim Memory / VRAM Now", self._handle_reclaim_memory),
             item_cls("Open Data Folder", self._handle_open_data_folder),

@@ -15,6 +15,7 @@ export const queryKeys = {
   lexicon: (params?: { domain_id?: string; search?: string }) =>
     params ? (["lexicon", params] as const) : (["lexicon"] as const),
   workspaceSettings: () => ["workspaceSettings"] as const,
+  license: () => ["system-license"] as const,
   chatThreads: () => ["chat-threads"] as const,
 };
 

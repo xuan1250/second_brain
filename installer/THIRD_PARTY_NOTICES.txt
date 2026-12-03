@@ -2,55 +2,15 @@
 SECOND BRAIN DESKTOP — LICENSE & THIRD-PARTY SOFTWARE NOTICES
 ================================================================================
 
-Second Brain
+Second Brain Desktop
 Copyright (c) 2026 dominh_xuan
 
-Second Brain itself is licensed under the MIT License:
-
-  Permission is hereby granted, free of charge, to any person obtaining a copy
-  of this software and associated documentation files (the "Software"), to deal
-  in the Software without restriction, including without limitation the rights
-  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-  copies of the Software, and to permit persons to whom the Software is
-  furnished to do so, subject to the following conditions:
-
-  The above copyright notice and this permission notice shall be included in all
-  copies or substantial portions of the Software.
-
-  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-  SOFTWARE.
-
---------------------------------------------------------------------------------
-IMPORTANT NOTICE — GNU AFFERO GENERAL PUBLIC LICENSE v3.0 (AGPL-3.0)
---------------------------------------------------------------------------------
-
-This distribution includes and invokes:
-  - PyMuPDF (`pymupdf`) — Copyright (c) Artifex Software, Inc.
-  - PyMuPDF4LLM (`pymupdf4llm`) — Copyright (c) Artifex Software, Inc.
-
-Both `pymupdf` and `pymupdf4llm` are licensed under the GNU Affero General
-Public License Version 3.0 (AGPL-3.0), unless separately licensed under an
-Artifex commercial license.
-
-Under AGPL-3.0:
-  1. Redistributing an installer or application package containing `pymupdf` /
-     `pymupdf4llm` carries copyleft obligations requiring the complete
-     corresponding source code of the combined work to be made available under
-     AGPL-3.0 terms, including preserving copyright and license notices and
-     offering source code to remote network users if exposed over a network.
-  2. Commercial / Closed-Source Migration Path (see `docs/system-architecture.md`
-     and packaging design notes): If pursuing proprietary or closed-source
-     commercial redistribution without AGPL-3.0 obligations, replace the
-     PyMuPDF / pymupdf4llm fast-path extractor with `pypdfium2` (Apache-2.0 /
-     BSD-3-Clause) or obtain a commercial license directly from Artifex
-     Software, Inc.
-
-Full AGPL-3.0 license text: https://www.gnu.org/licenses/agpl-3.0.txt
+The proprietary Second Brain Desktop application distribution is governed by the
+End-User License Agreement in `EULA.txt` (installed alongside the application
+and displayed during Windows setup). Nothing in `EULA.txt` restricts any rights
+granted to you under the open-source licenses of the third-party components
+listed below (including LGPL-3.0 for `pystray` and permissive open-source
+licenses for `pypdfium2` and its bundled PDFium dependencies).
 
 --------------------------------------------------------------------------------
 BUNDLED STANDALONE BINARIES & PYTHON RUNTIME
@@ -72,11 +32,31 @@ BUNDLED STANDALONE BINARIES & PYTHON RUNTIME
 PYTHON BACKEND & DESKTOP SHELL PACKAGES
 --------------------------------------------------------------------------------
 
-- `pymupdf`, `pymupdf4llm`
-  License: AGPL-3.0 (see prominent AGPL-3.0 notice above)
+- `pypdfium2` (Python bindings to Google PDFium)
+  License: Apache License 2.0 OR BSD-3-Clause (bindings); CC-BY-4.0 (documentation)
+  Source:  https://github.com/pypdfium2-team/pypdfium2
+  Bundled PDFium binary & third-party components (`BUILD_LICENSES`):
+  * PDFium (Copyright 2014 The PDFium Authors) — BSD-3-Clause
+  * pdfium-binaries (Copyright 2014-2025 Benoit Blanchon) — MIT License
+  * FreeType — The FreeType Project License (FTL 2006-Jan-27; elected FTL terms)
+    Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved.
+  * libjpeg-turbo — IJG / BSD-3-Clause / zlib
+    Acknowledgement: this software is based in part on the work of the Independent JPEG Group.
+  * ICU (Copyright 2016-2025 Unicode, Inc.) — Unicode-3.0 (Unicode License V3)
+  * OpenJPEG (`libopenjpeg`) — BSD-2-Clause
+  * Little CMS (`lcms`) — MIT License
+  * libpng — PNG Reference Library License version 2
+  * Anti-Grain Geometry (`agg23`) — BSD-3-Clause / permissive notice license
+  * Abseil (`abseil`) — Apache License 2.0
+  * `fast_float` — Apache License 2.0 / MIT License
+  * `llvm-libc` — Apache License 2.0 WITH LLVM-exception
+  * `simdutf` — Apache License 2.0 / MIT License
+  * `zlib` — zlib License
 
 - `pystray`
   License: GNU Lesser General Public License v3.0 (LGPL-3.0)
+  Note:    Dynamic/unmodified library distribution preserving user rights to
+           inspect, modify, or replace the `pystray` package under LGPL-3.0.
 
 - `pywebview`
   License: BSD-3-Clause
@@ -102,6 +82,9 @@ PYTHON BACKEND & DESKTOP SHELL PACKAGES
 
 - `RapidOCR` (`rapidocr`), `FastEmbed`, `FlashRank`
   License: Apache License 2.0 / MIT (per upstream package metadata)
+
+- `cryptography` (Python Cryptographic Authority — Ed25519 lease verification)
+  License: Dual-licensed under Apache License 2.0 OR BSD-3-Clause
 
 --------------------------------------------------------------------------------
 FRONTEND APPLICATION PACKAGES (BUNDLED IN `frontend/dist`)

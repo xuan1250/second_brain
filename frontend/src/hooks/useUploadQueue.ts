@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { uploadDocuments } from "../lib/api";
+import { isLicenseRequiredError, uploadDocuments } from "../lib/api";
 import type { ApprovalMode, IngestionMode } from "../lib/llmCatalog";
-import { invalidateDocumentQueries } from "../lib/queryKeys";
+import { invalidateDocumentQueries, queryKeys } from "../lib/queryKeys";
 import type { DocumentItem } from "../lib/types";
 
 const ALLOWED_EXTENSIONS = [".pdf", ".docx", ".xlsx", ".pptx"];
@@ -18,6 +18,7 @@ export interface UploadItem {
   file: File;
   status: "queued" | "uploading" | "success" | "error";
   error?: string;
+  isLicenseError?: boolean;
   preferFastPath?: boolean | null;
   approvalMode?: ApprovalMode;
 }
@@ -140,22 +141,37 @@ export function useUploadQueue({
         } catch (err: unknown) {
           const msg =
             err instanceof Error ? err.message : "Document upload failed.";
+          const licenseErr = isLicenseRequiredError(err);
+          if (licenseErr) {
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.license(),
+            });
+          }
           activeIdsRef.current.delete(item.id);
           setQueue((prev) =>
             prev.map((q) =>
-              q.id === item.id ? { ...q, status: "error", error: msg } : q
+              q.id === item.id
+                ? { ...q, status: "error", error: msg, isLicenseError: licenseErr }
+                : q
             )
           );
         }
       })();
     }
-  }, [queue, mode, approvalMode, onUploaded, triggerDebouncedInvalidation]);
+  }, [queue, mode, approvalMode, onUploaded, queryClient, triggerDebouncedInvalidation]);
 
   const retryItem = useCallback((id: string) => {
     activeIdsRef.current.delete(id);
     setQueue((prev) =>
       prev.map((item) =>
-        item.id === id ? { ...item, status: "queued", error: undefined } : item
+        item.id === id
+          ? {
+              ...item,
+              status: "queued",
+              error: undefined,
+              isLicenseError: undefined,
+            }
+          : item
       )
     );
   }, []);

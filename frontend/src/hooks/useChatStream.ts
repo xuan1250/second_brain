@@ -5,6 +5,7 @@ import {
   deleteChatThread,
   fetchChatThread,
   fetchChatThreads,
+  isLicenseRequiredError,
 } from "../lib/api";
 import { queryKeys } from "../lib/queryKeys";
 import { readSSEStream } from "../lib/sse";
@@ -233,11 +234,18 @@ export function useChatStream(
         } else {
           const errMsg =
             err instanceof Error ? err.message : "Failed to stream response.";
+          const licenseErr = isLicenseRequiredError(err);
+          if (licenseErr) {
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.license(),
+            });
+          }
           updateAssistant((m) => ({
             ...m,
             content: errMsg,
             isStreaming: false,
             isError: true,
+            isLicenseError: licenseErr,
           }));
         }
       } finally {

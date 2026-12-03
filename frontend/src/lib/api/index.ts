@@ -1,4 +1,11 @@
-export { API_BASE, parseApiError, requestJson } from "./client";
+export {
+  API_BASE,
+  ApiError,
+  buildApiError,
+  isLicenseRequiredError,
+  parseApiError,
+  requestJson,
+} from "./client";
 export {
   fetchDocuments,
   fetchDocument,
@@ -35,4 +42,9 @@ export {
   fetchWorkspaceSettings,
   updateWorkspaceSettings,
   verifyLlmKey,
+  fetchLicenseStatus,
+  activateLicense,
+  startFreeTrial,
+  refreshLicense,
+  deactivateLicense,
 } from "./system";

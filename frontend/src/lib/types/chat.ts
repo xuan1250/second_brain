@@ -78,6 +78,7 @@ export interface ChatMessage {
   model?: string | null;
   isStreaming?: boolean;
   isError?: boolean;
+  isLicenseError?: boolean;
 }
 
 export interface ThreadSummary {

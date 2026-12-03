@@ -34,6 +34,13 @@ from src.api.schemas.documents import (
     SectionOverrideSchema,
     UpdateDocumentMetadataRequest,
 )
+from src.api.schemas.license import (
+    LicenseActionResponse,
+    LicenseActivateRequest,
+    LicenseDeactivateResponse,
+    LicenseStatusResponse,
+    LicenseTrialRequest,
+)
 from src.api.schemas.settings import (
     ProviderOption,
     VerifyKeyRequest,
@@ -99,6 +106,11 @@ __all__ = [
     "LexiconCreateRequest",
     "LexiconItemResponse",
     "LexiconUpdateRequest",
+    "LicenseActionResponse",
+    "LicenseActivateRequest",
+    "LicenseDeactivateResponse",
+    "LicenseStatusResponse",
+    "LicenseTrialRequest",
     "MemoryReclaimResponse",
     "MemoryStatsResponse",
     "ModelStatusSchema",

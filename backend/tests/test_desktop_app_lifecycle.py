@@ -201,6 +201,10 @@ def _make_mock_supervisor(api_url: str = "http://127.0.0.1:18432", qdrant_url: s
     sup.is_qdrant_running = False
     sup.is_backend_running = False
     sup.config = DesktopConfig()
+    sup.desktop_token = "mock-desktop-token"
+    sup.build_authenticated_workspace_url.side_effect = (
+        lambda: f"{sup.api_url}/api/v1/system/desktop-auth?code=mock-code"
+    )
 
     def _start() -> None:
         sup.is_qdrant_running = True
@@ -364,6 +368,7 @@ def test_tray_icon_generation_and_controller_actions(tmp_path: Path):
         config=cfg,
         on_open=lambda: events.append("open"),
         on_open_hardware_mode=lambda: events.append("hardware"),
+        on_open_license=lambda: events.append("license"),
         on_reclaim_memory=lambda: events.append("reclaim"),
         on_quit=lambda: events.append("quit"),
         pystray_module=fake_pystray,
@@ -381,6 +386,7 @@ def test_tray_icon_generation_and_controller_actions(tmp_path: Path):
     assert labels == [
         "Open Second Brain",
         "Hardware & Compute Mode (CPU / CUDA)...",
+        "License & Account...",
         "Reclaim Memory / VRAM Now",
         "Open Data Folder",
         "Open Logs Folder",
@@ -389,17 +395,17 @@ def test_tray_icon_generation_and_controller_actions(tmp_path: Path):
     assert menu_items[0].default is True
 
     # Invoke each callback cleanly
-    for item in menu_items[:3]:
+    for item in menu_items[:4]:
         item.action(icon, item)
     with patch.object(tray, "_open_folder") as mock_open_folder:
-        menu_items[3].action(icon, menu_items[3])
         menu_items[4].action(icon, menu_items[4])
+        menu_items[5].action(icon, menu_items[5])
         assert mock_open_folder.call_count == 2
         assert mock_open_folder.call_args_list[0].args[0] == paths.resolve_data_dir(cfg)
         assert mock_open_folder.call_args_list[1].args[0] == paths.logs_dir
 
-    menu_items[5].action(icon, menu_items[5])
-    assert events == ["open", "hardware", "reclaim", "quit"]
+    menu_items[6].action(icon, menu_items[6])
+    assert events == ["open", "hardware", "license", "reclaim", "quit"]
 
     assert tray.notify("Memory freed", title="Second Brain") is True
     assert icon.notifications == [("Memory freed", "Second Brain")]
@@ -459,6 +465,7 @@ def test_tray_reclaim_memory_posts_and_notifies(tmp_path: Path):
     assert isinstance(req_arg, urllib.request.Request)
     assert req_arg.full_url == "http://127.0.0.1:18432/api/v1/system/memory/reclaim"
     assert req_arg.get_method() == "POST"
+    assert req_arg.get_header("X-desktop-token") == "mock-desktop-token"
 
     msg, title = fake_pystray.created_icons[0].notifications[0]
     assert "412 MB RSS" in msg or "413 MB RSS" in msg
@@ -521,7 +528,7 @@ def test_window_close_hides_and_shows_one_time_tray_hint_while_quit_shuts_down(t
     assert rc == 0
 
     win = fake_webview.created_windows[0]
-    assert win.url == "http://127.0.0.1:18432"
+    assert win.url == "http://127.0.0.1:18432/api/v1/system/desktop-auth?code=mock-code"
     assert observed_events["close_res_1"] == [False]
     assert observed_events["close_res_2"] == [False]
     assert observed_events["shutdown_after_close_1"] == 0
@@ -688,6 +695,31 @@ def test_main_second_instance_sends_focus_and_returns_zero(tmp_path: Path):
 # ==============================================================================
 
 
+def _make_active_license_service(paths: DesktopPaths, cfg: DesktopConfig) -> MagicMock:
+    svc = MagicMock()
+    summary = {
+        "state": "active",
+        "reason": "ok",
+        "can_write": True,
+        "plan": "yearly",
+        "status": "active",
+        "masked_key": "••••-TEST",
+        "customer_email_masked": "t•••@example.com",
+        "max_devices": 2,
+        "seats_used": 1,
+        "issued_at": "2026-11-30T00:00:00+00:00",
+        "lease_expires_at": "2026-12-01T00:00:00+00:00",
+        "license_expires_at": "2027-11-30T00:00:00+00:00",
+        "days_remaining": 365,
+        "requires_online_refresh": False,
+        "offline_grace": False,
+        "purchase_url": "https://license.secondbrain.app/checkout",
+    }
+    svc.get_status_summary.return_value = summary
+    svc.startup_check.return_value = summary
+    return svc
+
+
 def test_first_run_gated_bootstrap_and_bridge_transition(tmp_path: Path):
     paths = _make_paths(tmp_path)
     cfg = DesktopConfig(models_ready=False, compute_profile="cpu")
@@ -762,6 +794,7 @@ def test_first_run_gated_bootstrap_and_bridge_transition(tmp_path: Path):
         config=cfg,
         supervisor=sup,
         bootstrap=bootstrap,
+        license_service=_make_active_license_service(paths, cfg),
         webview_module=fake_webview,
         tray_controller=tray,
         mutex=mutex,
@@ -779,7 +812,7 @@ def test_first_run_gated_bootstrap_and_bridge_transition(tmp_path: Path):
     ]
     assert observed["progress_after"]["completed"] is True
     assert observed["progress_after"]["percent"] == 100.0
-    assert fake_webview.created_windows[0].loaded_urls[-1] == "http://127.0.0.1:18432"
+    assert fake_webview.created_windows[0].loaded_urls[-1] == "http://127.0.0.1:18432/api/v1/system/desktop-auth?code=mock-code"
 
 
 def test_first_run_runtime_failure_aborts_before_starting_sidecars(tmp_path: Path):
@@ -801,6 +834,7 @@ def test_first_run_runtime_failure_aborts_before_starting_sidecars(tmp_path: Pat
         config=cfg,
         supervisor=sup,
         bootstrap=bootstrap,
+        license_service=_make_active_license_service(paths, cfg),
         webview_module=_make_fake_webview(),
     )
     with patch("src.desktop.app.probe_system_hardware", return_value=_cpu_hw_report()):
@@ -843,6 +877,7 @@ def test_pick_models_folder_imports_and_updates_progress(tmp_path: Path):
         config=cfg,
         supervisor=sup,
         bootstrap=bootstrap,
+        license_service=_make_active_license_service(paths, cfg),
         webview_module=fake_webview,
     )
     app._window = win
@@ -952,7 +987,7 @@ def test_tray_compute_profile_switch_stops_backend_before_cuda_install(tmp_path:
         "bootstrap.verify_python_runtime",
         "supervisor.restart_backend",
     ]
-    assert win.url == "http://127.0.0.1:18432"
+    assert win.url == "http://127.0.0.1:18432/api/v1/system/desktop-auth?code=mock-code"
     assert app.get_progress()["completed"] is True
     assert app.get_progress()["reindex_recommended"] is True
     assert any("BM25" in n[0] for n in fake_pystray.created_icons[0].notifications)
@@ -1011,7 +1046,9 @@ def test_edge_app_fallback_when_webview2_raises_and_keeps_tray_alive(tmp_path: P
     rc = app.run()
     assert rc == 0
     assert shutdown_completed.is_set()
-    assert edge_calls == [("http://127.0.0.1:18432", paths.webview2_cache_dir)]
+    assert edge_calls == [
+        ("http://127.0.0.1:18432/api/v1/system/desktop-auth?code=mock-code", paths.webview2_cache_dir)
+    ]
     assert (paths.logs_dir / "launcher.log").is_file()
     log_text = (paths.logs_dir / "launcher.log").read_text(encoding="utf-8")
     assert "WebView2 runtime missing" in log_text
@@ -1034,6 +1071,10 @@ def test_external_link_validation_and_bridge_api_introspection_safety(tmp_path: 
         "pick_models_folder",
         "open_workspace",
         "open_external_url",
+        "activate_license",
+        "start_trial",
+        "refresh_license",
+        "deactivate_license",
     }
 
     with patch("src.desktop.app.webbrowser.open", return_value=True) as mock_browser:
@@ -1120,6 +1161,7 @@ def test_switch_compute_profile_reindex_dispatch_rollback_and_busy_guard(tmp_pat
         config=cfg,
         supervisor=sup,
         bootstrap=bootstrap,
+        license_service=_make_active_license_service(paths, cfg),
         webview_module=_make_fake_webview(),
     )
 

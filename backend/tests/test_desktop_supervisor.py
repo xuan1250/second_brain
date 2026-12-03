@@ -437,6 +437,12 @@ def test_sidecar_supervisor_env_injection_cpu_cuda_and_docling(tmp_path: Path):
     b_env_cpu = sup_cpu.build_backend_env()
     assert b_env_cpu["SECOND_BRAIN_DESKTOP_HOME"] == str(paths.user_data_dir)
     assert b_env_cpu["SECOND_BRAIN_APP_DIR"] == str(paths.app_dir)
+    assert b_env_cpu["SECOND_BRAIN_DESKTOP_TOKEN"] == sup_cpu.desktop_token
+    assert len(b_env_cpu["SECOND_BRAIN_DESKTOP_TOKEN"]) >= 32
+    assert b_env_cpu["SECOND_BRAIN_LICENSE_ENFORCED"] == "true"
+    assert b_env_cpu["SECOND_BRAIN_LICENSE_SERVER_URL"].startswith("https://")
+    auth_url = sup_cpu.build_authenticated_workspace_url()
+    assert auth_url.startswith("http://127.0.0.1:8111/api/v1/system/desktop-auth?code=")
     assert b_env_cpu["NO_PROXY"] == "127.0.0.1,localhost"
     assert b_env_cpu["DATA_DIR"] == str(paths.data_dir)
     assert b_env_cpu["DB_DIR"] == str(paths.db_dir)

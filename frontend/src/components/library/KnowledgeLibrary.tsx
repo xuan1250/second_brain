@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
   FileText,
+  KeyRound,
   Loader2,
   ShieldCheck,
   Trash2,
@@ -19,6 +20,7 @@ import {
   useSystemStats,
 } from "../../hooks/useDocuments";
 import { useDomainsQuery } from "../../hooks/useDomains";
+import { isLicenseRequiredError } from "../../lib/api";
 import { getDomainKey } from "../../lib/documentMeta";
 import { queryKeys } from "../../lib/queryKeys";
 import type { ApprovedClassificationRequest, DocumentItem } from "../../lib/types";
@@ -62,6 +64,7 @@ export const KnowledgeLibrary: React.FC = () => {
     setSelectedFilterDocIds,
     activeCitation,
     clearActiveCitation,
+    openSettingsModal,
   } = useWorkspace();
 
   const queryClient = useQueryClient();
@@ -88,6 +91,20 @@ export const KnowledgeLibrary: React.FC = () => {
   const resumeMutation = useResumeIngestionMutation();
   const approveClassificationMutation = useApproveClassificationMutation();
   const approveBatchMutation = useApproveBatchMutation();
+
+  const activeMutationError =
+    retryMutation.error ||
+    approveClassificationMutation.error ||
+    approveBatchMutation.error ||
+    resumeMutation.error ||
+    null;
+  const activeMutationIsLicense = isLicenseRequiredError(activeMutationError);
+  const dismissMutationError = () => {
+    retryMutation.reset();
+    approveClassificationMutation.reset();
+    approveBatchMutation.reset();
+    resumeMutation.reset();
+  };
 
   const awaitingApprovalDocs = useMemo(
     () =>
@@ -150,8 +167,36 @@ export const KnowledgeLibrary: React.FC = () => {
         }}
       />
 
-      <div className="p-3 border-b border-slate-800/60">
+      <div className="p-3 border-b border-slate-800/60 space-y-2">
         <UploadDropzone />
+        {activeMutationError && (
+          <AlertBanner
+            variant="error"
+            title={
+              activeMutationIsLicense
+                ? "Read-Only Mode — License Required"
+                : "Action Failed"
+            }
+            message={
+              activeMutationError instanceof Error
+                ? activeMutationError.message
+                : "Could not complete document operation."
+            }
+            onDismiss={dismissMutationError}
+            action={
+              activeMutationIsLicense ? (
+                <button
+                  type="button"
+                  onClick={() => openSettingsModal("license")}
+                  className="inline-flex items-center gap-1 rounded-md bg-indigo-600 hover:bg-indigo-500 px-2 py-1 text-[10.5px] font-semibold text-white transition"
+                >
+                  <KeyRound className="h-3 w-3" />
+                  <span>Activate / Renew License</span>
+                </button>
+              ) : undefined
+            }
+          />
+        )}
       </div>
 
       <LibraryFilterBar

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useActiveProviderStatus } from "../../hooks/useActiveProviderStatus";
 import { useSystemStats } from "../../hooks/useDocuments";
+import { useLicenseStatus } from "../../hooks/useLicenseStatus";
 import { useWorkspaceSettingsQuery } from "../../hooks/useWorkspaceSettings";
 import { useWorkspace } from "../../lib/workspaceStore";
 import { ChatAssistant } from "../chat/ChatAssistant";
@@ -22,6 +23,7 @@ import { DocumentInspector } from "../viewer/DocumentInspector";
 import { SettingsModal } from "../settings/SettingsModal";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { StatusDot } from "../common/StatusDot";
+import { LicenseStatusBanner } from "./LicenseStatusBanner";
 
 export const WorkspaceLayout: React.FC = () => {
   const leftPanelRef = useRef<ImperativePanelHandle | null>(null);
@@ -40,6 +42,7 @@ export const WorkspaceLayout: React.FC = () => {
 
   const { data: stats } = useSystemStats();
   const { data: wsSettings } = useWorkspaceSettingsQuery();
+  const { data: licenseStatus } = useLicenseStatus();
 
   const { activeProv, activeOption, isInvalidKey, hasKeyIssue: hasProviderIssue } =
     useActiveProviderStatus({
@@ -47,6 +50,12 @@ export const WorkspaceLayout: React.FC = () => {
       wsSettings,
       stats,
     });
+  const hasLicenseIssue = Boolean(
+    licenseStatus?.enforced && !licenseStatus.can_write
+  );
+  const hasSettingsIssue = hasLicenseIssue || hasProviderIssue;
+  const settingsIssueTone =
+    licenseStatus?.reason === "revoked" || isInvalidKey ? "error" : "warning";
 
   const toggleLeftPanel = () => {
     const panel = leftPanelRef.current;
@@ -151,10 +160,18 @@ export const WorkspaceLayout: React.FC = () => {
           <button
             type="button"
             onClick={() =>
-              openSettingsModal(hasProviderIssue ? "ingestion" : "domains")
+              openSettingsModal(
+                hasLicenseIssue
+                  ? "license"
+                  : hasProviderIssue
+                  ? "ingestion"
+                  : "domains"
+              )
             }
             title={
-              hasProviderIssue
+              hasLicenseIssue
+                ? "Desktop license requires attention (Read-Only Mode). Click to activate or renew."
+                : hasProviderIssue
                 ? isInvalidKey
                   ? `Invalid API key for ${activeOption?.label || activeProv}. Click to configure.`
                   : `Missing API key for ${activeOption?.label || activeProv}. Click to configure.`
@@ -164,10 +181,10 @@ export const WorkspaceLayout: React.FC = () => {
           >
             <Settings className="h-3.5 w-3.5 text-indigo-400" />
             <span className="font-medium">Settings</span>
-            {hasProviderIssue && (
+            {hasSettingsIssue && (
               <StatusDot
-                tone={isInvalidKey ? "error" : "warning"}
-                pulse={isInvalidKey}
+                tone={settingsIssueTone}
+                pulse={hasLicenseIssue || isInvalidKey}
               />
             )}
           </button>
@@ -196,6 +213,8 @@ export const WorkspaceLayout: React.FC = () => {
           initialTab={settingsModalTab}
         />
       </header>
+
+      <LicenseStatusBanner />
 
       {/* Three-Pane Resizable Split Workspace */}
       <div className="flex-1 overflow-hidden">

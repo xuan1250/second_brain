@@ -1,6 +1,7 @@
 """CPU / NVIDIA CUDA 12.4 compute runtime switching and sparse-mode corpus policy."""
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
@@ -18,6 +19,19 @@ logger = logging.getLogger(__name__)
 
 _CUDA_INDEX_URL = "https://download.pytorch.org/whl/cu124"
 _BASE_SYNCED_MARKER = ".base_synced"
+
+
+def compute_base_sync_token(backend_dir: Path) -> str:
+    """Compute a deterministic fingerprint of core dependencies so upgrades re-sync CUDA venvs."""
+    for filename, prefix in (("uv.lock", "uvlock"), ("pyproject.toml", "pyproject")):
+        target = backend_dir / filename
+        if target.is_file():
+            try:
+                digest = hashlib.sha256(target.read_bytes()).hexdigest()[:16]
+                return f"{prefix}:{digest}\n"
+            except OSError:
+                pass
+    return "ok\n"
 
 
 async def detect_collection_sparse_mode(
@@ -201,6 +215,17 @@ def ensure_compute_runtime(
     )
 
     steps: list[tuple[str, float, float, list[str], Path | None, dict[str, str], str]] = []
+    expected_sync_token = compute_base_sync_token(paths.backend_dir)
+    sync_up_to_date = False
+    if sync_marker.is_file():
+        try:
+            existing_token = sync_marker.read_text(encoding="utf-8")
+            sync_up_to_date = existing_token == expected_sync_token or (
+                expected_sync_token == "ok\n" and existing_token.strip() == "ok"
+            )
+        except OSError:
+            sync_up_to_date = False
+
     if not cuda_venv_py.is_file():
         steps.append(
             (
@@ -213,7 +238,7 @@ def ensure_compute_runtime(
                 f"Creating isolated CUDA runtime virtualenv at {cuda_venv_dir}...",
             )
         )
-    if not sync_marker.is_file():
+    if not sync_up_to_date:
         steps.append(
             (
                 "sync_cuda_venv",
@@ -337,7 +362,7 @@ def ensure_compute_runtime(
 
         if step_name == "sync_cuda_venv":
             cuda_venv_dir.mkdir(parents=True, exist_ok=True)
-            sync_marker.write_text("ok\n", encoding="utf-8")
+            sync_marker.write_text(expected_sync_token, encoding="utf-8")
 
     if verify_runtime:
         rt_check = verify_runtime_fn(cuda_venv_py)

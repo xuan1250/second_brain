@@ -213,6 +213,9 @@ async def update_domain_and_schedule_reindex(
     )
 
     if payload.re_index:
+        from src.services.license_guard import enforce_write_license_on_app_state
+
+        enforce_write_license_on_app_state(app_state)
         await queue_documents_for_reindex(
             app_state=app_state,
             session=session,
@@ -292,6 +295,9 @@ async def delete_domain_and_schedule_reindex(
 
     queued_count = 0
     if re_index and eligible_doc_ids:
+        from src.services.license_guard import enforce_write_license_on_app_state
+
+        enforce_write_license_on_app_state(app_state)
         queued_count, _ = await queue_documents_for_reindex(
             app_state=app_state,
             session=session,

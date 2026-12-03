@@ -16,6 +16,9 @@ from src.desktop.io_utils import atomic_write_json
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_LICENSE_SERVER_URL = "https://license.secondbrain.app"
+DEFAULT_PURCHASE_URL = "https://license.secondbrain.app/checkout"
+
 
 def _venv_python_relpath() -> Path:
     """Return the relative path to the Python interpreter inside a virtualenv."""
@@ -87,6 +90,7 @@ class DesktopConfig(BaseModel):
     preferred_port: int = 8000
     preferred_qdrant_port: int = 6333
     show_tray_hint: bool = True
+    license_server_url: str = DEFAULT_LICENSE_SERVER_URL
 
 
 class DesktopPaths:
@@ -128,6 +132,14 @@ class DesktopPaths:
     @property
     def control_file_path(self) -> Path:
         return self.config_dir / "desktop_control.json"
+
+    @property
+    def license_file_path(self) -> Path:
+        return self.config_dir / "license.bin"
+
+    @property
+    def license_lock_path(self) -> Path:
+        return self.config_dir / "license.bin.lock"
 
     @property
     def logs_dir(self) -> Path:

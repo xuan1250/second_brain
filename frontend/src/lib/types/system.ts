@@ -107,3 +107,39 @@ export interface VerifyKeyResponse {
   tested_model: string;
   provider_option: ProviderOption;
 }
+
+export interface LicenseStatus {
+  enforced: boolean;
+  state: "unrestricted" | "unlicensed" | "active" | "read_only" | string;
+  reason: string;
+  can_write: boolean;
+  plan?: "trial" | "monthly" | "yearly" | "perpetual" | string | null;
+  status?: "unrestricted" | "active" | "expired" | "revoked" | "deactivated" | string | null;
+  masked_key?: string | null;
+  customer_email_masked?: string | null;
+  max_devices?: number | null;
+  seats_used?: number | null;
+  issued_at?: string | null;
+  lease_expires_at?: string | null;
+  license_expires_at?: string | null;
+  days_remaining?: number | null;
+  requires_online_refresh?: boolean;
+  offline_grace?: boolean;
+  purchase_url: string;
+}
+
+export interface LicenseActionResponse {
+  ok: boolean;
+  error_code?: string | null;
+  message?: string | null;
+  offline_grace?: boolean | null;
+  license: LicenseStatus;
+}
+
+export interface LicenseDeactivateResponse {
+  ok: boolean;
+  seats_used?: number | null;
+  error_code?: string | null;
+  message?: string | null;
+  license: LicenseStatus;
+}

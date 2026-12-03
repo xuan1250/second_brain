@@ -12,11 +12,19 @@ if TYPE_CHECKING:
     from src.desktop.app import DesktopApp
 
 
-def post_loopback_json(url: str, *, timeout: float = 15.0) -> dict[str, Any]:
+def post_loopback_json(
+    url: str,
+    *,
+    timeout: float = 15.0,
+    desktop_token: str | None = None,
+) -> dict[str, Any]:
     """Send an empty-body HTTP POST to a loopback backend endpoint and parse JSON."""
     from src.desktop import app as app_mod
 
-    req = app_mod.urllib.request.Request(url, data=b"", method="POST")
+    headers: dict[str, str] = {}
+    if desktop_token:
+        headers["X-Desktop-Token"] = desktop_token
+    req = app_mod.urllib.request.Request(url, data=b"", method="POST", headers=headers)
     with app_mod.urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8", errors="replace")
     payload = json.loads(raw)
@@ -28,12 +36,13 @@ def post_loopback_json(url: str, *, timeout: float = 15.0) -> dict[str, Any]:
 def trigger_corpus_reindex(
     api_url: str,
     *,
+    desktop_token: str | None = None,
     log_fn: Callable[..., None] | None = None,
 ) -> tuple[int, str | None]:
     """Request background re-indexing on the restarted backend after sparse-mode change."""
     url = f"{api_url.rstrip('/')}/api/v1/system/reindex"
     try:
-        payload = post_loopback_json(url, timeout=15.0)
+        payload = post_loopback_json(url, timeout=15.0, desktop_token=desktop_token)
         return int(payload.get("queued_count", 0)), None
     except (urllib.error.URLError, OSError, TimeoutError, ValueError) as exc:
         if log_fn is not None:
@@ -50,8 +59,13 @@ def reclaim_memory_async(app: DesktopApp) -> None:
             return
 
         url = f"{app.supervisor.api_url}/api/v1/system/memory/reclaim"
+        token = getattr(app.supervisor, "desktop_token", None)
         try:
-            payload = post_loopback_json(url, timeout=15.0)
+            payload = post_loopback_json(
+                url,
+                timeout=15.0,
+                desktop_token=token if isinstance(token, str) else None,
+            )
             mem = payload.get("memory") or {}
             rss_mb = mem.get("process_rss_mb")
             rss_text = f"{float(rss_mb):.0f} MB RSS" if rss_mb is not None else "RSS updated"

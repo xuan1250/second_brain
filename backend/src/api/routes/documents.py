@@ -16,6 +16,7 @@ from src.api.dependencies import (
     get_db_session,
     get_orchestrator,
     get_qdrant,
+    require_active_license,
 )
 from src.api.schemas import (
     ApproveBatchRequest,
@@ -69,10 +70,15 @@ def _schedule_ingestion_task(
     job_id: str,
     raw_path: Path,
     force_reparse: bool = False,
-    prefer_pymupdf4llm: bool | None = None,
+    prefer_fast_path: bool | None = None,
     approval_mode: str = "review_all",
+    *,
+    prefer_pymupdf4llm: bool | None = None,
 ) -> asyncio.Task[None]:
     """Schedule background document ingestion on `app.state.background_tasks`."""
+    effective_prefer = (
+        prefer_fast_path if prefer_fast_path is not None else prefer_pymupdf4llm
+    )
     return schedule_background_task(
         request.app.state,
         run_background_ingestion(
@@ -81,7 +87,7 @@ def _schedule_ingestion_task(
             job_id=job_id,
             raw_path=raw_path,
             force_reparse=force_reparse,
-            prefer_pymupdf4llm=prefer_pymupdf4llm,
+            prefer_fast_path=effective_prefer,
             approval_mode=approval_mode,
         ),
     )
@@ -99,7 +105,7 @@ async def upload_documents(
     files: list[UploadFile] | None = File(default=None),
     prefer_fast_path: bool | None = Query(
         default=None,
-        description="Override parser engine: None=auto heuristic, True=force PyMuPDF CPU, False=force Docling CUDA",
+        description="Override parser engine: None=auto heuristic, True=force PDFium Fast CPU, False=force Docling CUDA",
     ),
     approval_mode: Literal["review_all", "auto_high_confidence", "auto_all"] | None = Query(
         default=None,
@@ -108,6 +114,7 @@ async def upload_documents(
     session: AsyncSession = Depends(get_db_session),
     orchestrator: IngestionOrchestrator = Depends(get_orchestrator),
     settings: Settings = Depends(get_app_settings),
+    _license: None = Depends(require_active_license),
 ) -> DocumentResponse:
     """Upload one or more documents, deduplicate via SHA-256, and dispatch background ingestion."""
     upload_list: list[UploadFile] = []
@@ -214,6 +221,7 @@ async def retry_document(
     session: AsyncSession = Depends(get_db_session),
     orchestrator: IngestionOrchestrator = Depends(get_orchestrator),
     settings: Settings = Depends(get_app_settings),
+    _license: None = Depends(require_active_license),
 ) -> DocumentResponse:
     """Retry ingestion for a failed, cancelled, or ready document, with optional checkpoint bypass and fast-path override."""
     return await retry_document_ingestion(
@@ -257,6 +265,7 @@ async def approve_classification(
     payload: ApprovedClassificationRequest | None = None,
     orchestrator: IngestionOrchestrator = Depends(get_orchestrator),
     session: AsyncSession = Depends(get_db_session),
+    _license: None = Depends(require_active_license),
 ) -> DocumentResponse:
     """Approve classification and resume Stage 2 (chunking) and Stage 3 (indexing) from cache."""
     return await approve_document_classification(
@@ -276,6 +285,7 @@ async def approve_batch(
     payload: ApproveBatchRequest,
     orchestrator: IngestionOrchestrator = Depends(get_orchestrator),
     session: AsyncSession = Depends(get_db_session),
+    _license: None = Depends(require_active_license),
 ) -> ApproveBatchResponse:
     """Resume Stage 2/3 for all specified documents in awaiting_approval state."""
     return await approve_documents_batch(

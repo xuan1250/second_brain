@@ -167,3 +167,19 @@ class DesktopBridgeApi:
     def open_external_url(self, url: str) -> bool:
         """Open a validated `http://` or `https://` URL in the user's default browser."""
         return self._app.open_external_url(url)
+
+    def activate_license(self, license_key: str) -> dict[str, Any]:
+        """Activate a customer license key online and seal the signed lease with DPAPI."""
+        return self._app.activate_license(license_key)
+
+    def start_trial(self, recover: bool = False) -> dict[str, Any]:
+        """Claim or explicitly recover a 14-day single-PC free trial."""
+        return self._app.start_trial(recover=recover)
+
+    def refresh_license(self) -> dict[str, Any]:
+        """Refresh the current device lease online against the license server."""
+        return self._app.refresh_license()
+
+    def deactivate_license(self) -> dict[str, Any]:
+        """Deactivate this PC's seat on the license server and enter Read-Only state."""
+        return self._app.deactivate_license()

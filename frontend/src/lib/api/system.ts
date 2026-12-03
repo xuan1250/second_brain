@@ -1,4 +1,7 @@
 import type {
+  LicenseActionResponse,
+  LicenseDeactivateResponse,
+  LicenseStatus,
   SystemStats,
   VerifyKeyPayload,
   VerifyKeyResponse,
@@ -48,4 +51,38 @@ export async function verifyLlmKey(
     "/settings/verify-key",
     jsonInit("POST", payload)
   );
+}
+
+export async function fetchLicenseStatus(): Promise<LicenseStatus> {
+  return requestJson<LicenseStatus>("/system/license");
+}
+
+export async function activateLicense(
+  licenseKey: string
+): Promise<LicenseActionResponse> {
+  return requestJson<LicenseActionResponse>(
+    "/system/license/activate",
+    jsonInit("POST", { license_key: licenseKey })
+  );
+}
+
+export async function startFreeTrial(
+  recover = false
+): Promise<LicenseActionResponse> {
+  return requestJson<LicenseActionResponse>(
+    "/system/license/trial",
+    jsonInit("POST", { recover })
+  );
+}
+
+export async function refreshLicense(): Promise<LicenseActionResponse> {
+  return requestJson<LicenseActionResponse>("/system/license/refresh", {
+    method: "POST",
+  });
+}
+
+export async function deactivateLicense(): Promise<LicenseDeactivateResponse> {
+  return requestJson<LicenseDeactivateResponse>("/system/license/deactivate", {
+    method: "POST",
+  });
 }

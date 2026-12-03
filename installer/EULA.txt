@@ -1,0 +1,103 @@
+================================================================================
+SECOND BRAIN DESKTOP — END-USER LICENSE AGREEMENT (EULA)
+================================================================================
+
+Copyright (c) 2026 dominh_xuan. All rights reserved.
+
+IMPORTANT — READ CAREFULLY BEFORE INSTALLING OR USING SECOND BRAIN DESKTOP.
+By installing, copying, or using the Second Brain Desktop application on Windows
+("Software"), you agree to the terms of this End-User License Agreement ("EULA").
+If you do not agree, cancel installation and do not install or use the Software.
+
+--------------------------------------------------------------------------------
+1. LICENSE GRANT & EDITIONS
+--------------------------------------------------------------------------------
+Subject to compliance with this EULA, the Licensor grants you a non-exclusive,
+non-transferable, revocable license to install and use the compiled desktop
+distribution of Second Brain Desktop as follows:
+
+  a) 14-Day Free Evaluation Trial:
+     You may evaluate full document ingestion and AI workspace features on one
+     (1) Windows PC for fourteen (14) consecutive calendar days from initial
+     trial activation.
+
+  b) Paid Subscription / Perpetual License:
+     Upon purchasing a valid license key, you may activate and use the Software
+     on up to two (2) personal Windows PCs simultaneously ("Activation Seats"),
+     subject to the duration of your selected plan (Monthly, Annual, or
+     Perpetual). You may deactivate an existing PC inside Settings -> License &
+     Plan ("Deactivate This PC") to free an activation seat for another device.
+
+--------------------------------------------------------------------------------
+2. READ-ONLY ACCESS GUARANTEE UPON EXPIRATION OR DEACTIVATION
+--------------------------------------------------------------------------------
+Your documents, extracted Markdown files, embeddings, annotations, domains, and
+conversation history belong solely to you and are stored locally on your device.
+
+If your trial expires, your subscription lapses, your offline lease cannot be
+renewed, or you deactivate this PC seat, Second Brain Desktop enters Read-Only
+Mode rather than locking you out of your library. In Read-Only Mode:
+  - Blocked: New document uploads, ingestion retries, classification approvals,
+    corpus re-indexing, and new AI chat completions.
+  - Permanently Open: Full read/search/viewer access to existing documents and
+    Markdown mirrors, raw document access/export, metadata edits, thread history
+    viewing, and local document/thread deletion.
+
+--------------------------------------------------------------------------------
+3. RESTRICTIONS
+--------------------------------------------------------------------------------
+Except to the extent expressly permitted by applicable law or by an applicable
+open-source license listed in THIRD_PARTY_NOTICES.txt, you may not:
+  - Resell, sublicense, rent, lease, or distribute the Software installer or
+    your personal license key to third parties;
+  - Bypass, tamper with, or circumvent license signature checks, hardware seat
+    counting, or clock-rollback protections;
+  - Extract or redistribute proprietary desktop application packaging assets for
+    commercial resale outside your licensed personal use.
+
+--------------------------------------------------------------------------------
+4. PRIVACY & NETWORK DISCLOSURES
+--------------------------------------------------------------------------------
+Second Brain Desktop processes your documents locally on your PC. Document files,
+Markdown mirrors, vector embeddings, and chat prompts are NEVER transmitted to
+Second Brain licensing servers. (When you configure an external LLM provider such
+as OpenAI, Anthropic, or DeepSeek in Settings, chat prompts are sent directly to
+the provider you select under your own API key and that provider's terms.)
+
+To provision trials, verify license seats, and issue 24-hour offline-capable
+cryptographic leases, the desktop client communicates only over HTTPS with the
+Second Brain license server and transmits strictly the following fields:
+  - Your license key (during activation) or activation token and license ID
+  - A one-way salted HMAC-SHA256 device hash derived locally on your Windows PC
+  - Software version (app_version) and operating system version (os_version)
+
+Separately, if you purchase a paid license through our hosted web checkout, the
+web checkout and payment processor collect your billing email address and
+payment transaction reference solely for license key delivery, tax/receipt
+compliance, and customer support.
+
+--------------------------------------------------------------------------------
+5. THIRD-PARTY & OPEN-SOURCE SOFTWARE CARVE-OUT
+--------------------------------------------------------------------------------
+This Software bundles and interacts with third-party open-source components,
+including software licensed under LGPL-3.0 (such as pystray), Apache-2.0, BSD,
+MIT, FTL (FreeType), IJG (libjpeg-turbo), Unicode-3.0, and PSF-2.0 licenses.
+Complete notices, license texts/links, and redistribution obligations are
+provided in `THIRD_PARTY_NOTICES.txt`.
+
+Nothing in this EULA restricts any rights granted to you under an applicable
+open-source license with respect to those third-party components.
+
+--------------------------------------------------------------------------------
+6. DISCLAIMER OF WARRANTIES & LIMITATION OF LIABILITY
+--------------------------------------------------------------------------------
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE SOFTWARE IS PROVIDED "AS
+IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING WITHOUT
+LIMITATION WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
+NON-INFRINGEMENT. IN NO EVENT SHALL THE LICENSOR BE LIABLE FOR ANY INDIRECT,
+INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR ANY LOSS OF DATA OR
+PROFITS ARISING OUT OF THE USE OR INABILITY TO USE THE SOFTWARE.
+
+================================================================================
+End of End-User License Agreement.
+================================================================================

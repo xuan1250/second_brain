@@ -1,20 +1,23 @@
 import React, { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
-import { BookOpen, Layers, Settings, Sliders, X } from "lucide-react";
+import { BookOpen, KeyRound, Layers, Settings, Sliders, X } from "lucide-react";
 import { useActiveProviderStatus } from "../../hooks/useActiveProviderStatus";
 import { useDomainsQuery } from "../../hooks/useDomains";
 import { useLexiconQuery } from "../../hooks/useLexicon";
+import { useLicenseStatus } from "../../hooks/useLicenseStatus";
 import { useWorkspaceSettingsQuery } from "../../hooks/useWorkspaceSettings";
+import type { SettingsTabId } from "../../lib/store/SettingsModalContext";
 import { StatusDot } from "../common/StatusDot";
 import { DomainsTab } from "./DomainsTab";
 import { IngestionDefaultsTab } from "./IngestionDefaultsTab";
 import { LexiconTab } from "./LexiconTab";
+import { LicenseTab } from "./LicenseTab";
 
 export interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialTab?: "domains" | "lexicon" | "ingestion";
+  initialTab?: SettingsTabId;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -26,6 +29,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     useDomainsQuery(true);
   const { data: wsSettings } = useWorkspaceSettingsQuery();
   const { data: lexiconEntries = [] } = useLexiconQuery();
+  const { data: licenseStatus } = useLicenseStatus();
 
   const [activeTab, setActiveTab] = useState<string>(initialTab);
 
@@ -36,6 +40,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [open, initialTab]);
 
   const { hasKeyIssue, isInvalidKey } = useActiveProviderStatus({ wsSettings });
+  const hasLicenseIssue = Boolean(
+    licenseStatus?.enforced && !licenseStatus.can_write
+  );
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -114,6 +121,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                 )}
               </Tabs.Trigger>
+
+              <Tabs.Trigger
+                value="license"
+                className={`relative flex items-center gap-2 rounded-lg px-3 py-1.5 transition ${
+                  activeTab === "license"
+                    ? "bg-indigo-600 text-white font-semibold shadow-xs"
+                    : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
+                }`}
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                <span>License &amp; Plan</span>
+                {hasLicenseIssue && (
+                  <StatusDot
+                    tone={
+                      licenseStatus?.reason === "revoked" ? "error" : "warning"
+                    }
+                    pulse
+                  />
+                )}
+              </Tabs.Trigger>
             </Tabs.List>
 
             <Tabs.Content
@@ -135,6 +162,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               className="flex-1 overflow-y-auto pt-4 space-y-4 pr-1"
             >
               <IngestionDefaultsTab open={open} wsSettings={wsSettings} />
+            </Tabs.Content>
+
+            <Tabs.Content
+              value="license"
+              className="flex-1 overflow-y-auto pt-4 space-y-4 pr-1"
+            >
+              <LicenseTab />
             </Tabs.Content>
           </Tabs.Root>
         </Dialog.Content>

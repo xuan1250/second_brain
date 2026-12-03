@@ -35,6 +35,15 @@ from src.desktop.job_object import (
     is_mutex_held,
     send_control_command,
 )
+from src.desktop.licensing import (
+    DesktopLicenseService,
+    LicenseClient,
+    LicenseStorage,
+    compute_device_hash,
+    evaluate_local_entitlement,
+    mask_license_key,
+    verify_signed_lease,
+)
 from src.desktop.supervisor import SidecarSupervisor
 from src.desktop.tray import SystemTrayController, build_tray_icon_image
 
@@ -46,10 +55,13 @@ __all__ = [
     "DesktopApp",
     "DesktopBridgeApi",
     "DesktopConfig",
+    "DesktopLicenseService",
     "DesktopPaths",
     "GpuAdapterInfo",
     "HardwareRecommendation",
     "HardwareReport",
+    "LicenseClient",
+    "LicenseStorage",
     "MODEL_SPECS",
     "ModelCacheStatus",
     "ModelSpec",
@@ -61,13 +73,17 @@ __all__ = [
     "WindowsJobObject",
     "apply_sparse_mode_policy",
     "build_tray_icon_image",
+    "compute_device_hash",
     "detect_collection_sparse_mode",
+    "evaluate_local_entitlement",
     "find_free_loopback_port",
     "is_mutex_held",
     "load_desktop_config",
     "main",
+    "mask_license_key",
     "probe_system_hardware",
     "recommend_compute_profile",
     "save_desktop_config",
     "send_control_command",
+    "verify_signed_lease",
 ]

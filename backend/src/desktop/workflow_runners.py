@@ -110,7 +110,14 @@ def start_setup(
     force: bool = False,
 ) -> dict[str, Any]:
     """Start first-run verification, compute runtime setup, model downloads, and sidecars."""
-    from src.desktop.workflows import launch_guarded_worker
+    from src.desktop.workflows import is_prebootstrap_license_blocked, launch_guarded_worker
+
+    if is_prebootstrap_license_blocked(app):
+        return {
+            "ok": False,
+            "error_category": "license_required",
+            "error": "Activate a license key or start a 14-day free trial before downloading offline AI models.",
+        }
 
     init_progress = {
         "step": "runtime_check",
@@ -235,6 +242,7 @@ def start_setup(
                     elif queued > 0:
                         detail_msg = f"Setup complete! Re-indexing {queued} existing document(s) in background..."
 
+                auth_url = app.supervisor.build_authenticated_workspace_url()
                 app._update_progress(
                     step="complete",
                     percent=100.0,
@@ -243,11 +251,11 @@ def start_setup(
                     remediation=None,
                     is_running=False,
                     completed=True,
-                    target_url=api_url,
+                    target_url=auth_url,
                     reindex_recommended=compute_res.reindex_recommended,
                 )
                 app._log(logging.INFO, "Bootstrap complete; navigating to %s", api_url)
-                app._navigate_window(api_url)
+                app._navigate_window(auth_url)
             except Exception as exc:
                 rollback_compute_config(app, *prev_state)
                 app._log_exception("Desktop bootstrap failed")
@@ -278,7 +286,14 @@ def switch_compute_profile(
     force: bool = False,
 ) -> dict[str, Any]:
     """Safely swap CPU/CUDA compute runtime with `stop_backend()` before wheel modification."""
-    from src.desktop.workflows import launch_guarded_worker
+    from src.desktop.workflows import is_prebootstrap_license_blocked, launch_guarded_worker
+
+    if is_prebootstrap_license_blocked(app):
+        return {
+            "ok": False,
+            "error_category": "license_required",
+            "error": "Activate a license key or start a 14-day free trial before installing compute runtime wheels.",
+        }
 
     init_progress = {
         "step": "stop_backend",
@@ -392,6 +407,7 @@ def switch_compute_profile(
                         title="Second Brain",
                     )
 
+                auth_url = app.supervisor.build_authenticated_workspace_url()
                 app._bridge_mode = "setup"
                 app._update_progress(
                     step="complete",
@@ -401,11 +417,11 @@ def switch_compute_profile(
                     remediation=None,
                     is_running=False,
                     completed=True,
-                    target_url=api_url,
+                    target_url=auth_url,
                     reindex_recommended=compute_res.reindex_recommended,
                 )
 
-                app._navigate_window(api_url)
+                app._navigate_window(auth_url)
             except Exception as exc:
                 rollback_compute_config(app, *prev_state)
                 app._log_exception("Compute profile switch failed")

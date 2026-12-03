@@ -155,8 +155,8 @@ function Assert-ZeroModelWeights {
     $allowedWheelResourcePrefixes = @(
         (Join-Path $VenvRoot "Lib\site-packages\torch\").ToLowerInvariant(),
         (Join-Path $VenvRoot "Lib\site-packages\onnxruntime\datasets\").ToLowerInvariant(),
-        (Join-Path $VenvRoot "Lib\site-packages\pymupdf\").ToLowerInvariant(),
-        (Join-Path $VenvRoot "Lib\site-packages\pymupdf4llm\").ToLowerInvariant(),
+        (Join-Path $VenvRoot "Lib\site-packages\pypdfium2\").ToLowerInvariant(),
+        (Join-Path $VenvRoot "Lib\site-packages\pypdfium2_raw\").ToLowerInvariant(),
         (Join-Path $VenvRoot "Lib\site-packages\rapidocr\models\").ToLowerInvariant()
     )
 
@@ -211,6 +211,186 @@ function Assert-ZeroModelWeights {
         if (Test-Path -LiteralPath $dir) {
             throw "Forbidden staged model cache directory exists: $dir"
         }
+    }
+}
+
+function Assert-ZeroCopyleftPackages {
+    param(
+        [Parameter(Mandatory = $true)][string]$VenvRoot,
+        [Parameter(Mandatory = $true)][string]$PythonExe
+    )
+
+    $sitePackages = Join-Path $VenvRoot "Lib\site-packages"
+    if (-not (Test-Path -LiteralPath $sitePackages)) {
+        throw "Staged site-packages directory missing at '$sitePackages'."
+    }
+
+    $forbiddenSiteEntries = Get-ChildItem -LiteralPath $sitePackages -Force -ErrorAction SilentlyContinue |
+        Where-Object {
+            $name = $_.Name.ToLowerInvariant()
+            ($name -like "*pymupdf*") -or ($name -like "fitz*")
+        }
+    if ($forbiddenSiteEntries) {
+        $sample = ($forbiddenSiteEntries | Select-Object -First 5 | ForEach-Object { $_.FullName }) -join "; "
+        throw "Forbidden PyMuPDF / fitz package artifacts found in staged venv: $sample"
+    }
+
+    $auditScript = @'
+import importlib.metadata as importlib_metadata
+import re
+import sys
+
+FORBIDDEN_PACKAGES = {"pymupdf", "pymupdf4llm", "pymupdf-layout", "mupdf"}
+ALLOWLIST_LGPL = {"pystray"}
+AGPL_ARTIFEX_RE = re.compile(r"\b(?:agpl\S*|affero|artifex)\b", re.IGNORECASE)
+GPL_RE = re.compile(r"(?<![a-z])gpl(?:[-_]?v?\d[^\s,)]*)?(?![a-z])", re.IGNORECASE)
+LGPL_RE = re.compile(r"(?<![a-z])lgpl(?:[-_]?v?\d[^\s,)]*)?(?![a-z])", re.IGNORECASE)
+SPDX_TOKEN_RE = re.compile(r"\(|\)|\bAND\b|\bOR\b|[^\s()]+", re.IGNORECASE)
+
+
+def norm(name: str) -> str:
+    return name.strip().lower().replace("_", "-")
+
+
+def classify_single(text: str, allow_lgpl: bool) -> str | None:
+    low = text.lower()
+    if AGPL_ARTIFEX_RE.search(low):
+        return f"forbidden AGPL/Artifex reference: {text[:120]!r}"
+    has_lesser = "lesser general public license" in low or bool(LGPL_RE.search(low))
+    has_gpl = "gnu general public license" in low or (bool(GPL_RE.search(low)) and not has_lesser)
+    if has_gpl:
+        return f"forbidden GPL license: {text[:120]!r}"
+    if has_lesser and not allow_lgpl:
+        return f"unallowlisted LGPL license: {text[:120]!r}"
+    return None
+
+
+def eval_spdx(expr: str, allow_lgpl: bool) -> tuple[bool, str | None]:
+    if AGPL_ARTIFEX_RE.search(expr):
+        return False, f"forbidden AGPL/Artifex token in License-Expression: {expr!r}"
+    tokens = SPDX_TOKEN_RE.findall(expr)
+    if not tokens:
+        return False, "empty License-Expression"
+    pos = 0
+
+    def parse_or():
+        nonlocal pos
+        ok, err = parse_and()
+        while pos < len(tokens) and tokens[pos].upper() == "OR":
+            pos += 1
+            rok, rerr = parse_and()
+            ok, err = (True, None) if (ok or rok) else (False, err or rerr)
+        return ok, err
+
+    def parse_and():
+        nonlocal pos
+        ok, err = parse_atom()
+        while pos < len(tokens) and tokens[pos].upper() == "AND":
+            pos += 1
+            rok, rerr = parse_atom()
+            ok, err = (True, None) if (ok and rok) else (False, err or rerr)
+        return ok, err
+
+    def parse_atom():
+        nonlocal pos
+        if pos >= len(tokens):
+            return False, f"malformed SPDX expression: {expr!r}"
+        tok = tokens[pos]
+        if tok == "(":
+            pos += 1
+            ok, err = parse_or()
+            if pos < len(tokens) and tokens[pos] == ")":
+                pos += 1
+            return ok, err
+        parts = [tok]
+        pos += 1
+        while pos < len(tokens) and tokens[pos] not in ("(", ")") and tokens[pos].upper() not in ("AND", "OR"):
+            parts.append(tokens[pos])
+            pos += 1
+        err = classify_single(" ".join(parts), allow_lgpl)
+        return (err is None), err
+
+    ok, err = parse_or()
+    if pos < len(tokens):
+        return False, f"unexpected trailing SPDX token {tokens[pos]!r} in {expr!r}"
+    return ok, err
+
+
+def extract_effective(dist):
+    meta = dist.metadata
+    expr = (meta.get("License-Expression") or "").strip()
+    classifiers = [c.strip() for c in (meta.get_all("Classifier") or []) if c.strip().startswith("License ::")]
+    lic = (meta.get("License") or "").strip()
+    if lic.upper() == "UNKNOWN":
+        lic = ""
+    if expr:
+        return "spdx", expr
+    if classifiers:
+        return "classifiers", " | ".join(classifiers)
+    if lic:
+        return "license_field", lic
+    texts = []
+    for rel in dist.files or ():
+        low = rel.as_posix().lower()
+        if ".dist-info/" not in low:
+            continue
+        if "/licenses/" in low or rel.name.lower().startswith(("license", "copying")):
+            p = dist.locate_file(rel)
+            if p.is_file():
+                texts.append(p.read_text(encoding="utf-8", errors="replace"))
+    if texts:
+        return "dist_info_files", "\n".join(texts)
+    return "none", ""
+
+
+violations = []
+for dist in importlib_metadata.distributions():
+    raw_name = dist.metadata.get("Name") or ""
+    n = norm(raw_name)
+    if not n or n == "second-brain":
+        continue
+    if n in FORBIDDEN_PACKAGES:
+        violations.append(f"{raw_name}: forbidden package installed")
+        continue
+    allow_lgpl = n in ALLOWLIST_LGPL
+    kind, eff = extract_effective(dist)
+    if kind == "none" or not eff.strip():
+        violations.append(f"{raw_name}: empty or unknown license metadata")
+        continue
+    structured = " ".join([
+        dist.metadata.get("License-Expression") or "",
+        *(c for c in (dist.metadata.get_all("Classifier") or []) if c.startswith("License ::")),
+    ])
+    if AGPL_ARTIFEX_RE.search(structured):
+        violations.append(f"{raw_name}: AGPL/Artifex detected in structured metadata: {structured!r}")
+        continue
+    if kind == "spdx":
+        ok, err = eval_spdx(eff, allow_lgpl)
+        if not ok:
+            violations.append(f"{raw_name}: {err}")
+    elif kind == "classifiers":
+        for c in (dist.metadata.get_all("Classifier") or []):
+            c = c.strip()
+            if c.startswith("License ::"):
+                err = classify_single(c, allow_lgpl)
+                if err:
+                    violations.append(f"{raw_name}: {err}")
+                    break
+    else:
+        err = classify_single(eff, allow_lgpl)
+        if err:
+            violations.append(f"{raw_name}: {err}")
+
+if violations:
+    print("COPYLEFT_VIOLATIONS:\n  - " + "\n  - ".join(violations), file=sys.stderr)
+    sys.exit(1)
+print("COPYLEFT_AUDIT_OK")
+'@
+
+    $auditOutput = $auditScript | & $PythonExe -
+    Assert-LastExitCode "Staged venv copyleft / license compliance audit"
+    if (($auditOutput | Out-String) -notmatch "COPYLEFT_AUDIT_OK") {
+        throw "Copyleft compliance audit did not emit COPYLEFT_AUDIT_OK."
     }
 }
 
@@ -281,8 +461,15 @@ if ($UseExistingStaging) {
         (Test-Path -LiteralPath $stagedQdrantExe) -and
         (Test-Path -LiteralPath $stagedUvExe) -and
         (Test-Path -LiteralPath $stagedPythonExe) -and
+        (Test-Path -LiteralPath $stagedVenvPython) -and
         (Test-Path -LiteralPath $stagedVenvPythonw) -and
         (Test-Path -LiteralPath $stagedPyvenvCfg)
+    if ($hasReusableStaging) {
+        & $stagedVenvPython -c "import cryptography, pypdfium2" *> $null
+        if ($LASTEXITCODE -ne 0) {
+            $hasReusableStaging = $false
+        }
+    }
     if ($hasReusableStaging) {
         $reuseBaseStaging = $true
     } else {
@@ -420,7 +607,7 @@ if ($reuseBaseStaging) {
     Remove-BytecodeAndTests -RootPath $stagingVenv -StripTests
 
     Write-Host "  Verifying staged venv package imports..."
-    $smokeImportOutput = & $stagedVenvPython -c "import fastapi, langgraph, docling.document_converter, torch, webview, pystray, pymupdf, rapidocr, fastembed, laya, flashrank, scipy, numpy; print('SMOKE_OK')"
+    $smokeImportOutput = & $stagedVenvPython -c "import fastapi, langgraph, docling.document_converter, torch, cryptography, webview, pystray, pypdfium2, rapidocr, fastembed, laya, flashrank, scipy, numpy; print('SMOKE_OK')"
     Assert-LastExitCode "Staged venv smoke import check"
     if (($smokeImportOutput | Out-String) -notmatch "SMOKE_OK") {
         throw "Staged venv smoke import check did not emit SMOKE_OK."
@@ -444,8 +631,25 @@ $stagedAppInstaller = Join-Path $stagingApp "installer"
 
 New-Item -ItemType Directory -Path $stagedAppBackend, $stagedAppFrontendDist, $stagedAppInstaller -Force | Out-Null
 
-Copy-Item -LiteralPath (Join-Path $backendDir "src") -Destination (Join-Path $stagedAppBackend "src") -Recurse -Force
-Remove-BytecodeAndTests -RootPath (Join-Path $stagedAppBackend "src")
+$stagedSrcDir = Join-Path $stagedAppBackend "src"
+Copy-Item -LiteralPath (Join-Path $backendDir "src") -Destination $stagedSrcDir -Recurse -Force
+Remove-BytecodeAndTests -RootPath $stagedSrcDir
+
+Write-Host "  Compiling staged backend/src to sourceless .pyc bytecode..."
+& $stagedVenvPython -m compileall -b -f -q $stagedSrcDir
+Assert-LastExitCode "Compile staged backend/src to .pyc"
+Get-ChildItem -LiteralPath $stagedSrcDir -Recurse -Force -File -Filter "*.py" | Remove-Item -Force
+Get-ChildItem -LiteralPath $stagedSrcDir -Recurse -Force -Directory -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -ceq "__pycache__" } |
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+
+$remainingPy = Get-ChildItem -LiteralPath $stagedSrcDir -Recurse -Force -File -Filter "*.py" -ErrorAction SilentlyContinue
+if ($remainingPy) {
+    throw "Unstripped .py source file(s) remain under staged backend/src: $($remainingPy[0].FullName)"
+}
+if (-not (Test-Path -LiteralPath (Join-Path $stagedSrcDir "desktop\setup_ui.html"))) {
+    throw "Required setup_ui.html asset missing under staged backend/src/desktop."
+}
 
 foreach ($cfgFile in @("pyproject.toml", "uv.lock", "config.yaml")) {
     $srcPath = Join-Path $backendDir $cfgFile
@@ -457,6 +661,7 @@ foreach ($cfgFile in @("pyproject.toml", "uv.lock", "config.yaml")) {
 
 Copy-Item -Path "$frontendDistDir\*" -Destination $stagedAppFrontendDist -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $installerDir "launcher_entry.py") -Destination (Join-Path $stagedAppInstaller "launcher_entry.py") -Force
+Copy-Item -LiteralPath (Join-Path $installerDir "EULA.txt") -Destination (Join-Path $stagedAppInstaller "EULA.txt") -Force
 Copy-Item -LiteralPath (Join-Path $installerDir "THIRD_PARTY_NOTICES.txt") -Destination (Join-Path $stagedAppInstaller "THIRD_PARTY_NOTICES.txt") -Force
 Copy-Item -LiteralPath (Join-Path $installerDir "second-brain.ico") -Destination (Join-Path $stagedAppInstaller "second-brain.ico") -Force
 Copy-Item -LiteralPath (Join-Path $installerDir "second-brain.svg") -Destination (Join-Path $stagedAppInstaller "second-brain.svg") -Force
@@ -464,24 +669,38 @@ Copy-Item -LiteralPath (Join-Path $installerDir "second-brain.svg") -Destination
 Assert-ZeroModelWeights -StagingRoot $stagingDir -VenvRoot $stagingVenv -AppRoot $stagingApp
 Write-Host "  Zero staged AI model weights check passed."
 
-Write-Host "  Verifying launcher_entry.py + staged DesktopPaths + FastAPI app import..."
+Assert-ZeroCopyleftPackages -VenvRoot $stagingVenv -PythonExe $stagedVenvPython
+Write-Host "  Zero copyleft / AGPL / GPL package audit passed."
+
+Write-Host "  Verifying launcher_entry.py + sourceless .pyc DesktopPaths + FastAPI app import..."
 $stagedLauncherEntry = Join-Path $stagedAppInstaller "launcher_entry.py"
 $entryCheckCmd = @"
 import importlib.util, os, sys
+from pathlib import Path
 spec = importlib.util.spec_from_file_location('launcher_entry', r'$stagedLauncherEntry')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 mod._configure_runtime_paths()
+import src.api.main as _api_mod
+import src.desktop.licensing as _lic_mod
 from src.desktop.config import DesktopPaths
-from src.desktop.app import DesktopApp
+from src.desktop.app import DesktopApp, _SETUP_HTML_PATH
+from src.desktop.licensing import DesktopLicenseService
 from src.api.main import app as fastapi_app
 paths = DesktopPaths()
 assert paths.is_staged_install, f'Expected staged install, got app_dir={paths.app_dir}'
+staged_src = paths.backend_dir / 'src'
+assert list(staged_src.rglob('*.py')) == [], 'Unexpected .py files in staged src'
+assert _lic_mod.__file__ and _lic_mod.__file__.endswith('.pyc'), f'Expected .pyc import, got {_lic_mod.__file__}'
+assert _api_mod.__file__ and _api_mod.__file__.endswith('.pyc'), f'Expected .pyc import, got {_api_mod.__file__}'
+assert _SETUP_HTML_PATH.is_file(), f'Missing setup_ui.html at {_SETUP_HTML_PATH}'
 assert paths.qdrant_exe.is_file(), f'Missing qdrant.exe at {paths.qdrant_exe}'
 assert paths.uv_exe.is_file(), f'Missing uv.exe at {paths.uv_exe}'
 assert paths.frontend_dist_dir.is_dir(), f'Missing frontend/dist at {paths.frontend_dist_dir}'
+assert (paths.app_dir / 'app' / 'installer' / 'EULA.txt').is_file(), 'Missing staged EULA.txt'
 assert (paths.app_dir / 'app' / 'installer' / 'second-brain.ico').is_file(), 'Missing staged second-brain.ico'
 assert fastapi_app is not None
+assert DesktopLicenseService is not None
 print('LAUNCHER_ENTRY_OK')
 "@
 $entryOutput = & $stagedVenvPython -c $entryCheckCmd

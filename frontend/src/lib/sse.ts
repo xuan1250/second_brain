@@ -1,4 +1,4 @@
-import { parseApiError } from "./api";
+import { ApiError, buildApiError } from "./api/client.ts";
 import type { Citation, CRAGStep, PolysemyCollision } from "./types";
 
 export interface ParsedSSEFrame {
@@ -68,8 +68,11 @@ export async function readSSEStream(
     signal,
   });
 
-  if (!response.ok || !response.body) {
-    throw new Error(await parseApiError(response));
+  if (!response.ok) {
+    throw await buildApiError(response);
+  }
+  if (!response.body) {
+    throw new ApiError("Empty SSE response stream.", response.status);
   }
 
   const reader = response.body.getReader();
