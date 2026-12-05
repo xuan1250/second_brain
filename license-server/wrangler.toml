@@ -2,24 +2,41 @@ name = "second-brain-license-server"
 main = "src/index.ts"
 compatibility_date = "2025-01-01"
 
-[[d1_databases]]
-binding = "DB"
-database_name = "second-brain-licenses"
-database_id = "00000000-0000-0000-0000-000000000000"
-migrations_dir = "migrations"
-
 [triggers]
 crons = ["*/5 * * * *"]
 
+# Local/test configuration is intentionally non-production and must not be used for deployment.
+[[d1_databases]]
+binding = "DB"
+database_name = "second-brain-licenses-local"
+database_id = "REPLACE_WITH_LOCAL_D1_ID"
+migrations_dir = "migrations"
+
 [vars]
-RESEND_FROM_EMAIL = "Second Brain <licenses@secondbrain.app>"
-DOWNLOAD_EXE_URL = "https://downloads.secondbrain.app/SecondBrain-Setup-x64.exe"
-INSTALLER_SHA256 = "0000000000000000000000000000000000000000000000000000000000000000"
-SEPAY_BANK_NAME = "MBBank"
-SEPAY_BANK_BIN = "970422"
-SEPAY_ACCOUNT_NUMBER = "0000000000"
-SEPAY_ACCOUNT_NAME = "SECOND BRAIN"
-SEPAY_MONTHLY_VND = "199000"
-SEPAY_YEARLY_VND = "1490000"
-SEPAY_PERPETUAL_VND = "2990000"
-POLAR_PRODUCT_MAP_JSON = "{}"
+DEPLOYMENT_ENV = "test"
+
+[env.staging]
+name = "second-brain-license-server-staging"
+workers_dev = true
+[env.staging.vars]
+DEPLOYMENT_ENV = "staging"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "second-brain-licenses-staging"
+database_id = "REPLACE_WITH_STAGING_D1_ID"
+migrations_dir = "migrations"
+
+[env.production]
+name = "second-brain-license-server"
+[env.production.vars]
+DEPLOYMENT_ENV = "production"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "second-brain-licenses"
+database_id = "REPLACE_WITH_PRODUCTION_D1_ID"
+migrations_dir = "migrations"
+
+# Public production values are injected only after the exact installer artifact is hosted.
+# Secrets are bound with `wrangler secret put --env production` and are never stored here.

@@ -170,7 +170,7 @@ def validate_target_profile(
         if not hw.cuda_disk_sufficient:
             return (
                 None,
-                f"CUDA 12.4 wheels require at least 12.0 GB free disk space "
+                f"CUDA 12.6 wheels require at least 12.0 GB free disk space "
                 f"(found {hw.free_disk_gb:.1f} GB; enable override to proceed anyway).",
             )
 

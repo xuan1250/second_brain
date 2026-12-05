@@ -1,5 +1,6 @@
 import { decryptOutboxSecret, encryptOutboxSecret } from "../crypto.ts";
 import type { EmailOutboxRow, Env, PaidLicensePlan } from "../types.ts";
+import { getProductionConfigError } from "./production-config.ts";
 
 const RESEND_IDEMPOTENCY_WINDOW_MS = 20 * 60 * 60 * 1000;
 const MAX_OUTBOX_ATTEMPTS = 12;
@@ -132,6 +133,11 @@ export async function drainEmailOutbox(
   env: Env,
   options?: { targetId?: string; nowMs?: number; limit?: number },
 ): Promise<DrainOutboxStats> {
+  if (env.DEPLOYMENT_ENV === "production") {
+    const configError = getProductionConfigError(env);
+    if (configError) throw new Error(`Production configuration invalid: ${configError}`);
+  }
+
   const nowMs = options?.nowMs ?? Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const limit = options?.limit ?? 20;
@@ -223,9 +229,7 @@ export async function drainEmailOutbox(
       downloadUrl:
         env.DOWNLOAD_EXE_URL?.trim() ||
         "https://downloads.secondbrain.app/SecondBrain-Setup-x64.exe",
-      installerSha256:
-        env.INSTALLER_SHA256?.trim() ||
-        "0000000000000000000000000000000000000000000000000000000000000000",
+      installerSha256: env.INSTALLER_SHA256?.trim() || "unavailable",
     });
 
     const apiBase = (env.RESEND_API_BASE_URL?.trim() || "https://api.resend.com").replace(/\/+$/, "");

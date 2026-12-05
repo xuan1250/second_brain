@@ -109,8 +109,8 @@ def _populate_all_six_model_caches(models_dir: Path, *, write_manifest: bool = T
 def test_verify_python_runtime_success_and_noisy_stdout(tmp_path: Path):
     paths = _make_staged_paths(tmp_path)
     payload = {
-        "torch_version": "2.5.1+cu124",
-        "torch_cuda_version": "12.4",
+        "torch_version": "2.14.1+cu126",
+        "torch_cuda_version": "12.6",
         "cuda_available": True,
         "onnx_providers": ["CUDAExecutionProvider", "CPUExecutionProvider"],
     }
@@ -133,8 +133,8 @@ def test_verify_python_runtime_success_and_noisy_stdout(tmp_path: Path):
     assert isinstance(result, RuntimeCheckResult)
     assert result.ok is True
     assert result.error_category == "ok"
-    assert result.torch_version == "2.5.1+cu124"
-    assert result.torch_cuda_version == "12.4"
+    assert result.torch_version == "2.14.1+cu126"
+    assert result.torch_cuda_version == "12.6"
     assert result.cuda_available is True
     assert result.onnx_providers == ["CUDAExecutionProvider", "CPUExecutionProvider"]
     assert result.error_detail is None
@@ -219,7 +219,7 @@ def test_verify_python_runtime_timeout(tmp_path: Path):
 
 
 # ==============================================================================
-# R2.2 — CPU <-> NVIDIA CUDA 12.4 Runtime Switcher & WinError 32 Guard
+# R2.2 — CPU <-> NVIDIA CUDA 12.6 Runtime Switcher & WinError 32 Guard
 # ==============================================================================
 
 
@@ -311,7 +311,7 @@ def test_ensure_compute_runtime_cpu_to_cuda_commands_and_sparse_pinning(tmp_path
         "--reinstall-package",
         "torchvision",
         "--index-url",
-        "https://download.pytorch.org/whl/cu124",
+        "https://download.pytorch.org/whl/cu126",
         "torch>=2.4.0",
         "torchvision>=0.19.0",
     ]
@@ -391,7 +391,7 @@ def test_ensure_compute_runtime_wheel_failure_reports_error(tmp_path: Path):
     events: list[BootstrapProgress] = []
 
     def failing_stream(cmd: list[str], cwd: Path | None, env: dict[str, str], on_line: Any) -> int:
-        if any("cu124" in arg for arg in cmd):
+        if any("cu126" in arg for arg in cmd):
             on_line("ERROR: TLS handshake failed to download.pytorch.org")
             return 2
         if len(cmd) >= 2 and cmd[1] == "venv":
@@ -404,7 +404,7 @@ def test_ensure_compute_runtime_wheel_failure_reports_error(tmp_path: Path):
 
     assert res.ok is False
     assert res.cuda_runtime_ready is False
-    assert "cu124" in res.detail
+    assert "cu126" in res.detail
     assert events[-1].error is not None
     assert events[-1].is_running is False
 

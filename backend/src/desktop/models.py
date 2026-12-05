@@ -84,7 +84,7 @@ class BootstrapProgress(BaseModel):
 
 
 class ComputeRuntimeResult(BaseModel):
-    """Outcome of switching between CPU and NVIDIA CUDA 12.4 sidecar runtimes."""
+    """Outcome of switching between CPU and NVIDIA CUDA 12.6 sidecar runtimes."""
 
     ok: bool
     compute_profile: Literal["cpu", "cuda"]

@@ -24,7 +24,7 @@ curl -fsS http://127.0.0.1:6333/readyz
 ```
 
 ### What happens under the hood
-- Builds the standard lightweight [`Dockerfile`](../Dockerfile) (~2.1 GB image).
+- Builds the standard CPU-only [`Dockerfile`](../Dockerfile) (~2.1 GB image). Qdrant is pinned to `qdrant/qdrant:v1.20.2` at an immutable image digest for reproducible deployments.
 - Embeddings: `BAAI/bge-m3` runs on CPU with PyTorch CPU wheels; sparse vectors are generated via FastEmbed BM25.
 - Layout & OCR: Docling runs layout parsing and RapidOCR text recognition via CPU execution (`CPUExecutionProvider`) using OpenMP threads (`OMP_NUM_THREADS=4`).
 - Memory footprint: ~2 GB host RAM; zero GPU VRAM required.
@@ -37,7 +37,7 @@ Recommended for machines with an NVIDIA GPU (`<= 8 GB` VRAM budget, e.g. RTX 200
 
 ### Prerequisites
 - **Windows 11 / 10**: Docker Desktop with the WSL2 backend enabled, and an up-to-date NVIDIA display driver installed on the Windows host (WSL2 handles CUDA passthrough automatically).
-- **Linux**: Docker Engine with Docker Compose v2 and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) installed (`docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi` should succeed).
+- **Linux**: Docker Engine with Docker Compose v2 and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) installed (`docker run --rm --gpus all nvidia/cuda:12.6.1-base-ubuntu22.04 nvidia-smi` should succeed).
 
 ### How to launch
 Use the GPU Compose override [`docker-compose.gpu.yml`](../docker-compose.gpu.yml):
@@ -55,7 +55,7 @@ curl -fsS http://127.0.0.1:8000/api/v1/system/stats
 ```
 
 ### What happens under the hood
-- Builds [`Dockerfile.gpu`](../Dockerfile.gpu) with CUDA 12.4 (`cu124`) PyTorch wheels and `onnxruntime-gpu==1.20.0`.
+- Builds [`Dockerfile.gpu`](../Dockerfile.gpu) with CUDA 12.6 (`cu126`) PyTorch wheels and `onnxruntime-gpu==1.20.0`; the base `Dockerfile` remains CPU-only.
 - Reserves the host GPU via Compose `deploy.resources.reservations.devices` with capabilities `[gpu]`.
 - Embeddings: `BAAI/bge-m3` runs in native single-pass `torch.float16` on CUDA, outputting dense 1024-d vectors + native learned sparse vectors (via `sparse_linear.pt`) in a single forward pass.
 - Layout & OCR: Docling Layout runs on `AcceleratorDevice.CUDA`, and RapidOCR runs with `CUDAExecutionProvider` using Tensor Cores.
@@ -197,8 +197,8 @@ When accessing the web UI across a trusted local network or reverse proxy, confi
 
 The `Dockerfile` stages are commented inline; the design choices that are not obvious from it:
 
-- Base images are pinned by digest for reproducible builds; bump them deliberately.
-- Python deps are installed in two `uv sync --frozen` phases (third-party first, then the project with `--no-editable`) so source edits don't invalidate the dependency layer, and the runtime image only needs `.venv` + `src`. In [`Dockerfile.gpu`](../Dockerfile.gpu), the CUDA 12.4 PyTorch and `onnxruntime-gpu` wheel swap runs before `COPY backend/src` so source edits preserve the ~2.5 GB CUDA layer cache, `.dockerignore` excludes tests/docs/agent directories, and both services rotate JSON logs (`max-size: "10m"`, `max-file: "3"`).
+- Base images and the Qdrant service image are pinned by digest for reproducible builds; bump them deliberately and re-run the Compose/build gates.
+- Python deps are installed in two `uv sync --frozen` phases (third-party first, then the project with `--no-editable`) so source edits don't invalidate the dependency layer, and the runtime image only needs `.venv` + `src`. In [`Dockerfile.gpu`](../Dockerfile.gpu), the CUDA 12.6 PyTorch and `onnxruntime-gpu` wheel swap runs before `COPY backend/src` so source edits preserve the ~2.5 GB CUDA layer cache, `.dockerignore` excludes tests/docs/agent directories, and both services rotate JSON logs (`max-size: "10m"`, `max-file: "3"`).
 - The runtime runs as non-root `appuser` (UID/GID `10001`).
 
 ## Storage
@@ -208,7 +208,7 @@ The `Dockerfile` stages are commented inline; the design choices that are not ob
 | `second-brain_qdrant_storage` (`qdrant_storage` → `/qdrant/storage`) | named volume | Vector indexes (`second_brain_knowledge`) with `on_disk=True` for vectors and HNSW | Qdrant storage on Docker Desktop bind mounts (Windows/macOS) risks corruption; on-disk mapping keeps RAM usage low |
 | `./data` → `/app/data` | bind mount | `data/db/` (`second_brain.db`, `chat_history.db`), `raw/`, `parsed/`, `markdown/`, `models/` caches | SQLite databases live directly on host `./data/db` with zero volume shadowing; model caches and parsed ASTs survive rebuilds |
 
-`backend/config.yaml` and `backend/.env` are single-file bind mounts (`:ro`); always ensure `backend/.env` exists as a regular file (`cp backend/.env.example backend/.env`) before running `docker compose up`, otherwise Docker Engine auto-creates a directory at `backend/.env` and aborts container startup (`ExitCode 127: not a directory`). While initial credentials can be seeded in `backend/.env`, LLM API keys can also be configured, masked, live-verified, or cleared directly from the Web UI under **Settings → Ingestion & AI Defaults** (`/api/v1/settings` and `/api/v1/settings/verify-key`). UI keys override `.env` live in SQLite (`./data/db/second_brain.db`) with automatic `.env` fallback and zero container restarts required. Workspace-level defaults (`default_upload_mode`, `default_approval_mode`, `high_confidence_threshold`, `default_llm_provider`, `default_llm_model`), custom domains, subdomains, and polysemy lexicon entries likewise apply live without restarts.
+`backend/config.yaml` and `backend/.env` are required single-file read-only bind mounts. Compose is configured with `create_host_path: false`, so a missing or non-file source fails closed instead of being auto-created as a directory. Always ensure `backend/.env` exists as a regular file (`cp backend/.env.example backend/.env`) before running `docker compose up`. While initial credentials can be seeded in `backend/.env`, LLM API keys can also be configured, masked, live-verified, or cleared directly from the Web UI under **Settings → Ingestion & AI Defaults** (`/api/v1/settings` and `/api/v1/settings/verify-key`). UI keys override `.env` live in SQLite (`./data/db/second_brain.db`) with automatic `.env` fallback and zero container restarts required. Workspace-level defaults (`default_upload_mode`, `default_approval_mode`, `high_confidence_threshold`, `default_llm_provider`, `default_llm_model`), custom domains, subdomains, and polysemy lexicon entries likewise apply live without restarts.
 
 ### WSL2/9P WAL Guidelines
 When running Docker Desktop on Windows under the WSL2 backend, host Windows filesystem paths (`d:\4. Projects\second-brain\data\db\`) are mounted into the Linux container via the 9P network protocol. SQLite WAL mode uses shared memory (`-shm`) and lock protocols that do not coordinate reliably across the Windows/Linux OS boundary when both write simultaneously.
@@ -258,8 +258,8 @@ For Windows users who want a standalone per-user desktop application without Doc
 | **OS** | Windows 10 1809 (Build 17763) x64 | Windows 11 x64 | Per-user install (`%LOCALAPPDATA%\Programs\SecondBrain`), no admin rights required |
 | **RAM** | 8 GB | 16 GB+ | Installer blocks `< 8.0 GB`; machines `< 16 GB` are advised to prefer `Fast CPU` upload mode |
 | **Free Disk (CPU Mode)** | 8 GB | 15 GB+ | ~3.8 GB for offline AI models + app binaries + document/vector growth |
-| **Free Disk (NVIDIA CUDA 12.4 Mode)** | 12 GB | 20 GB+ | Adds ~2.5 GB for CUDA 12.4 PyTorch + `onnxruntime-gpu` wheels |
-| **NVIDIA GPU (Optional)** | NVIDIA GPU with >= 4.0 GB VRAM | >= 8 GB VRAM | Pre-selects CUDA 12.4 mode automatically when `nvidia-smi` reports >= 4096 MB VRAM |
+| **Free Disk (NVIDIA CUDA 12.6 Mode)** | 12 GB | 20 GB+ | Adds ~2.5 GB for CUDA 12.6 PyTorch + `onnxruntime-gpu` wheels |
+| **NVIDIA GPU (Optional)** | NVIDIA GPU with >= 4.0 GB VRAM | >= 8 GB VRAM | Pre-selects CUDA 12.6 mode automatically when `nvidia-smi` reports >= 4096 MB VRAM |
 | **Windows Runtimes** | Edge WebView2 Runtime, VC++ 2015–2022 x64 Redistributable | Pre-installed on Windows 11 | Required: interactive installs keep **Next** disabled until both are detected (use **Download Missing Runtime(s)**, install, then **Re-check Config**); silent installs skip this gate |
 
 > [!WARNING]
@@ -272,7 +272,7 @@ During installation, [`installer/second-brain.iss`](../installer/second-brain.is
 While the probe runs, **Next** stays disabled; it unlocks only when RAM and free disk meet the minimums, WebView2 and VC++ x64 are present, and the selected profile is eligible. The CUDA option is disabled (and CPU selected) when either no NVIDIA GPU with >= 4.0 GB VRAM is detected or free disk space is below 12.0 GB.
 
 - **Standard CPU Mode (`compute_profile: "cpu"`):** Uses bundled CPU PyTorch wheels (`{app}\venv`) and FastEmbed BM25 sparse vectors.
-- **NVIDIA GPU Accelerated Mode (`compute_profile: "cuda"`):** Pre-selected when an NVIDIA GPU with >= 4.0 GB VRAM and >= 12.0 GB free disk space are detected. On first launch (or when switching later via the System Tray), bundled `uv.exe` installs CUDA 12.4 PyTorch + `onnxruntime-gpu==1.20.0` into **`%LOCALAPPDATA%\SecondBrain\runtime\venv`**. Because CUDA wheels live outside `{app}`, future application upgrades preserve the ~2.5 GB CUDA runtime instead of wiping it.
+- **NVIDIA GPU Accelerated Mode (`compute_profile: "cuda"`):** Pre-selected when an NVIDIA GPU with >= 4.0 GB VRAM and >= 12.0 GB free disk space are detected. On first launch (or when switching later via the System Tray), bundled `uv.exe` installs CUDA 12.6 PyTorch + `onnxruntime-gpu==1.20.0` into **`%LOCALAPPDATA%\SecondBrain\runtime\venv`**. Because CUDA wheels live outside `{app}`, future application upgrades preserve the ~2.5 GB CUDA runtime instead of wiping it.
 - **Sparse mode preservation across switches:** When switching an already-populated corpus between CPU (`bm25`) and CUDA (`bge_m3`), `DesktopConfig.sparse_mode_override` pins the existing Qdrant collection's `sparse_mode` by default to protect hybrid retrieval recall, with an opt-in checkbox in the setup/switch UI to re-index for `bge_m3` learned sparse vectors.
 
 ### Option 1 first-run model download (6 model groups)
@@ -341,35 +341,45 @@ Second Brain Desktop enforces commercial licensing on Windows via `SidecarSuperv
 
 ### Deploying the Cloudflare Worker License Server (`license-server/`)
 
-1. Authenticate Wrangler and create the production D1 database (once per environment):
+Production and staging are separate Wrangler environments. Never deploy the bare default configuration.
+
+1. Authenticate Wrangler and create one D1 database per environment:
    ```powershell
    cd license-server
-   npm.cmd install
+   npm.cmd ci
+   npx wrangler d1 create second-brain-licenses-staging
    npx wrangler d1 create second-brain-licenses
    ```
-   Copy the returned `database_id` into `license-server/wrangler.toml`.
-2. Apply D1 SQL migrations:
+   Put the returned IDs into the matching `env.staging` and `env.production` `d1_databases` blocks in `wrangler.toml`; replace the tracked `REPLACE_WITH_*` markers before deployment.
+2. Apply migrations explicitly to both environments:
    ```powershell
-   npx wrangler d1 migrations apply second-brain-licenses --remote
+   npx wrangler d1 migrations apply second-brain-licenses-staging --remote --env staging
+   npx wrangler d1 migrations apply second-brain-licenses --remote --env production
    ```
-3. Generate the Ed25519 signing keypair and bind secrets (NEVER commit `ED25519_PRIVATE_KEY_B64` or API secrets):
+3. Generate the Ed25519 keypair in approved custody and bind each required secret separately for both environments. From `license-server/`, use the environment-scoped form below without placing values in shell history or logs:
    ```powershell
-   node scripts/generate-keypair.mjs
-   npx wrangler secret put ED25519_PRIVATE_KEY_B64
-   npx wrangler secret put ADMIN_API_KEY
-   npx wrangler secret put POLAR_WEBHOOK_SECRET
-   npx wrangler secret put SEPAY_WEBHOOK_API_KEY
-   npx wrangler secret put SEPAY_ACCOUNT_NUMBER
-   npx wrangler secret put SEPAY_BANK_BIN
-   npx wrangler secret put RESEND_API_KEY
-   npx wrangler secret put OUTBOX_ENCRYPTION_KEY_B64
+   npx wrangler secret put ED25519_PRIVATE_KEY_B64 --env staging
+   npx wrangler secret put OUTBOX_ENCRYPTION_KEY_B64 --env staging
+   npx wrangler secret put ADMIN_API_KEY --env staging
+   npx wrangler secret put POLAR_WEBHOOK_SECRET --env staging
+   npx wrangler secret put SEPAY_WEBHOOK_API_KEY --env staging
+   npx wrangler secret put RESEND_API_KEY --env staging
+   # Repeat the same six commands with `--env production` after staging validation.
    ```
-4. Embed the generated Ed25519 public key (`DEFAULT_LICENSE_PUBLIC_KEY_B64` in `backend/src/desktop/licensing.py` or `SECOND_BRAIN_LICENSE_PUBLIC_KEY`) and deploy:
+   Never commit, echo, or print secret values.
+4. Set public variables (`DOWNLOAD_EXE_URL`, non-zero `INSTALLER_SHA256`, bank metadata, plan prices, and a three-entry Polar product map) in the protected environment configuration only after the exact installer artifact is hosted.
+5. Embed the matching public key (`DEFAULT_LICENSE_PUBLIC_KEY_B64` in `backend/src/desktop/licensing.py` or `SECOND_BRAIN_LICENSE_PUBLIC_KEY`), run tests/typecheck, then deploy staging first:
    ```powershell
    npm.cmd test
    npm.cmd run typecheck
-   npx wrangler deploy
+   npx wrangler deploy --env staging
    ```
+6. Verify staging health, activation, renewal, deactivation, read-only behavior, SePay, Polar, email, and rollback before deploying the exact reviewed configuration to production:
+   ```powershell
+   npx wrangler deploy --env production
+   ```
+
+The Worker rejects production requests and scheduled email draining when required production configuration is missing or invalid.
 
 ### Building the Windows installer from source
 
@@ -387,6 +397,16 @@ powershell -ExecutionPolicy Bypass -File scripts/build_windows_installer.ps1
 
 Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`ISCC.exe`) for final `.exe` compilation (omit when running `-StageOnly`). See [`installer/EULA.txt`](../installer/EULA.txt) and [`installer/THIRD_PARTY_NOTICES.txt`](../installer/THIRD_PARTY_NOTICES.txt) for licensing terms and open-source notices.
 
+### Release Automation and Production Provisioning
+
+Non-secret pull-request gates are defined in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), and release-tag/manual installer staging is defined in [`.github/workflows/release.yml`](../.github/workflows/release.yml). Run the same local gates with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/validate-deployment.ps1
+```
+
+The release workflow uploads a traceable installer artifact and prints its SHA-256 but does not publish it or deploy the Worker automatically. Production publication requires environment approval. D1 IDs, signing keys, webhook/API secrets, payment credentials, `DOWNLOAD_EXE_URL`, `INSTALLER_SHA256`, and Polar product mappings are environment-specific release inputs; keep them in Wrangler environments/secrets or the approved secret manager, never in git or workflow logs. Configure distinct `staging` and `production` Worker/D1 environments and verify staging activation, lease refresh, deactivation, read-only `HTTP 402`, SePay, Polar, email, backup/restore, and rollback before promotion.
+
 ### Commercial Release Checklist & Automated Copyleft Gate
 
 > [!NOTE]
@@ -398,4 +418,4 @@ Before publishing `SecondBrain-Setup-x64.exe`:
 - [ ] Run `cd license-server; npm.cmd test; npm.cmd run typecheck` cleanly.
 - [ ] Run `cd backend; uv run pytest --noconftest` cleanly (including `test_installer_bytecode_staging.py` and `test_api_license_guard.py`).
 - [ ] Run `cd frontend; node --test tests/api-error-and-sse.test.mts; npm.cmd run build` cleanly.
-- [ ] Run `scripts/build_windows_installer.ps1` and verify `SecondBrain-Setup-x64.exe` presents `installer/EULA.txt`, preserves `license.bin` across upgrades, and cleanly compiles sourceless `.pyc` modules.
+- [x] Run `scripts/build_windows_installer.ps1` and verify `SecondBrain-Setup-x64.exe` presents `installer/EULA.txt`, preserves `license.bin` across upgrades, and cleanly compiles sourceless `.pyc` modules. Re-run the script for the current release candidate; it prints the artifact size and SHA-256 without storing mutable release metadata in evergreen docs.

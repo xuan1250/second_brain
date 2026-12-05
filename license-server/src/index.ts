@@ -5,6 +5,7 @@ import { handleLicenseRoute } from "./routes/licenses.ts";
 import { handleWebhookRoute } from "./routes/webhooks.ts";
 import { drainEmailOutbox } from "./services/email-service.ts";
 import type { Env } from "./types.ts";
+import { getProductionConfigError } from "./services/production-config.ts";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -12,7 +13,20 @@ export default {
     const pathname = url.pathname;
 
     if (request.method === "GET" && pathname === "/health") {
-      return jsonResponse({ ok: true, service: "second-brain-license-server" }, 200);
+      const configError = env.DEPLOYMENT_ENV === "production" ? getProductionConfigError(env) : null;
+      return jsonResponse(
+        configError
+          ? { ok: false, service: "second-brain-license-server", error_code: "configuration_error", message: configError }
+          : { ok: true, service: "second-brain-license-server" },
+        configError ? 503 : 200,
+      );
+    }
+
+    if (env.DEPLOYMENT_ENV === "production") {
+      const configError = getProductionConfigError(env);
+      if (configError) {
+        return jsonResponse({ ok: false, error_code: "configuration_error", message: configError }, 503);
+      }
     }
 
     const licenseRes = await handleLicenseRoute(request, env, pathname);

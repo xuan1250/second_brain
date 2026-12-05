@@ -103,7 +103,7 @@ class ProgressStore:
         with self._lock:
             if not self._state["is_running"]:
                 fresh = self.default_state()
-                fresh["detail"] = "Inspect hardware or switch between CPU and CUDA 12.4 mode."
+                fresh["detail"] = "Inspect hardware or switch between CPU and CUDA 12.6 mode."
                 self._state = fresh
 
     def snapshot(self) -> dict[str, Any]:

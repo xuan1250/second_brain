@@ -119,9 +119,12 @@ export function resolvePlanPriceVnd(env: Env, plan: PaidLicensePlan): number {
       : plan === "yearly"
         ? env.SEPAY_YEARLY_VND
         : env.SEPAY_PERPETUAL_VND;
-  const fallback = plan === "monthly" ? 199000 : plan === "yearly" ? 1490000 : 2990000;
   const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : fallback;
+  if (Number.isInteger(parsed) && parsed > 0) return parsed;
+  if (env.DEPLOYMENT_ENV === "test") {
+    return plan === "monthly" ? 199000 : plan === "yearly" ? 1490000 : 2990000;
+  }
+  throw new Error(`${plan} price is not configured`);
 }
 
 function isValidEmail(value: unknown): value is string {
@@ -173,11 +176,27 @@ export async function handleCheckoutRoute(
         ? body.customer_name.trim().slice(0, 120)
         : null;
 
-    const expectedAmountVnd = resolvePlanPriceVnd(env, plan);
-    const receivingBank = env.SEPAY_BANK_NAME?.trim() || "MBBank";
-    const bankBin = env.SEPAY_BANK_BIN?.trim() || "970422";
-    const receivingAccount = env.SEPAY_ACCOUNT_NUMBER?.trim() || "0000000000";
-    const accountName = env.SEPAY_ACCOUNT_NAME?.trim() || "SECOND BRAIN";
+    let expectedAmountVnd: number;
+    try {
+      expectedAmountVnd = resolvePlanPriceVnd(env, plan);
+    } catch {
+      return jsonResponse({ ok: false, error_code: "configuration_error", message: "Plan pricing is not configured." }, 503);
+    }
+    const receivingBank = env.SEPAY_BANK_NAME?.trim();
+    const bankBin = env.SEPAY_BANK_BIN?.trim();
+    const receivingAccount = env.SEPAY_ACCOUNT_NUMBER?.trim();
+    const accountName = env.SEPAY_ACCOUNT_NAME?.trim();
+    const usesTestFallbacks = env.DEPLOYMENT_ENV === "test";
+    if (!usesTestFallbacks && (!receivingBank || !/^\d{6}$/.test(bankBin || "") || !receivingAccount || !/^\d{6,20}$/.test(receivingAccount) || /^0+$/.test(receivingAccount) || !accountName)) {
+      return jsonResponse(
+        { ok: false, error_code: "configuration_error", message: "SePay bank metadata is not configured." },
+        503,
+      );
+    }
+    const resolvedBank = receivingBank || "MBBank";
+    const resolvedBin = bankBin || "970422";
+    const resolvedAccount = receivingAccount || "0000000000";
+    const resolvedAccountName = accountName || "SECOND BRAIN";
 
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
@@ -200,8 +219,8 @@ export async function handleCheckoutRoute(
         customerName,
         plan,
         expectedAmountVnd,
-        receivingAccount,
-        receivingBank,
+        resolvedAccount,
+        resolvedBank,
         expiresAt,
         nowIso,
         nowIso,
@@ -209,8 +228,8 @@ export async function handleCheckoutRoute(
       .run();
 
     const qrUrl =
-      `https://img.vietqr.io/image/${encodeURIComponent(bankBin)}-${encodeURIComponent(receivingAccount)}-compact2.png` +
-      `?amount=${expectedAmountVnd}&addInfo=${encodeURIComponent(orderCode)}&accountName=${encodeURIComponent(accountName)}`;
+      `https://img.vietqr.io/image/${encodeURIComponent(resolvedBin)}-${encodeURIComponent(resolvedAccount)}-compact2.png` +
+      `?amount=${expectedAmountVnd}&addInfo=${encodeURIComponent(orderCode)}&accountName=${encodeURIComponent(resolvedAccountName)}`;
 
     return jsonResponse(
       {
@@ -219,9 +238,9 @@ export async function handleCheckoutRoute(
         status_token: statusToken,
         plan,
         expected_amount_vnd: expectedAmountVnd,
-        receiving_bank: receivingBank,
-        receiving_account: receivingAccount,
-        account_name: accountName,
+        receiving_bank: resolvedBank,
+        receiving_account: resolvedAccount,
+        account_name: resolvedAccountName,
         transfer_content: orderCode,
         qr_url: qrUrl,
         expires_at: expiresAt,

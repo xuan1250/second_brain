@@ -540,11 +540,11 @@ begin
   if RadioCuda.Checked then
   begin
     if HasCompatibleNvidia and (DetectedFreeDiskMB >= 12288) then
-      ModeHintLabel.Caption := 'Selected: NVIDIA CUDA 12.4 mode. CUDA wheels (~2.5 GB) install into %LOCALAPPDATA%\SecondBrain\runtime\venv on first launch and survive app updates.'
+      ModeHintLabel.Caption := 'Selected: NVIDIA CUDA 12.6 mode. CUDA wheels (~2.5 GB) install into %LOCALAPPDATA%\SecondBrain\runtime\venv on first launch and survive app updates.'
     else if not HasCompatibleNvidia then
       ModeHintLabel.Caption := 'Warning: No NVIDIA GPU with >= 4.0 GB VRAM detected. Standard CPU Mode is strongly recommended.'
     else
-      ModeHintLabel.Caption := 'Warning: Less than 12.0 GB free disk space detected for CUDA 12.4 wheels + models.';
+      ModeHintLabel.Caption := 'Warning: Less than 12.0 GB free disk space detected for CUDA 12.6 wheels + models.';
   end
   else
     ModeHintLabel.Caption := 'Selected: Standard CPU Mode. Uses bundled CPU PyTorch + FastEmbed BM25 (~3.8 GB offline AI models downloaded on first launch).';
@@ -625,7 +625,7 @@ begin
   begin
     VramGB := Extended(DetectedGpuVramMB) / 1024.0;
     if HasCompatibleNvidia then
-      GpuText := Format('%s (%.1f GB VRAM - CUDA 12.4 compatible)', [DetectedGpuName, VramGB])
+      GpuText := Format('%s (%.1f GB VRAM - CUDA 12.6 compatible)', [DetectedGpuName, VramGB])
     else
       GpuText := Format('%s (%.1f GB VRAM - below 4.0 GB CUDA threshold)', [DetectedGpuName, VramGB]);
   end
@@ -634,7 +634,7 @@ begin
   GpuLabel.Caption := 'GPU / VRAM: ' + GpuText;
 
   if DetectedFreeDiskMB >= 12288 then
-    DiskLabel.Caption := Format('Free Disk (%s): %.1f GB (sufficient for CPU & CUDA 12.4)', [DetectedDrive, DetectedFreeDiskGB])
+    DiskLabel.Caption := Format('Free Disk (%s): %.1f GB (sufficient for CPU & CUDA 12.6)', [DetectedDrive, DetectedFreeDiskGB])
   else if DetectedFreeDiskMB >= 8192 then
     DiskLabel.Caption := Format('Free Disk (%s): %.1f GB (CPU OK; >= 12.0 GB needed for CUDA)', [DetectedDrive, DetectedFreeDiskGB])
   else
@@ -736,7 +736,7 @@ begin
   HwPage := CreateCustomPage(
     wpSelectDir,
     'Hardware Diagnostics & Compute Mode',
-    'Review detected hardware capabilities and select CPU or NVIDIA CUDA 12.4 mode.'
+    'Review detected hardware capabilities and select CPU or NVIDIA CUDA 12.6 mode.'
   );
 
   TopPos := ScaleY(0);
@@ -826,7 +826,7 @@ begin
   RadioCuda.Top := TopPos;
   RadioCuda.Width := HwPage.SurfaceWidth - ScaleX(8);
   RadioCuda.Height := ScaleY(16);
-  RadioCuda.Caption := 'NVIDIA GPU Accelerated Mode (CUDA 12.4, +2.5 GB runtime)';
+  RadioCuda.Caption := 'NVIDIA GPU Accelerated Mode (CUDA 12.6, +2.5 GB runtime)';
   TopPos := TopPos + ScaleY(17);
 
   ModeHintLabel := TNewStaticText.Create(HwPage);
@@ -973,7 +973,7 @@ begin
       UpdateModeHintLabel();
       EvaluateHwPageGate();
       SuppressibleMsgBox(
-        'NVIDIA GPU Accelerated Mode (CUDA 12.4) requires an NVIDIA GPU with >= 4.0 GB VRAM and >= 12.0 GB free disk space. Standard CPU Mode has been selected instead.',
+        'NVIDIA GPU Accelerated Mode (CUDA 12.6) requires an NVIDIA GPU with >= 4.0 GB VRAM and >= 12.0 GB free disk space. Standard CPU Mode has been selected instead.',
         mbInformation,
         MB_OK,
         IDOK

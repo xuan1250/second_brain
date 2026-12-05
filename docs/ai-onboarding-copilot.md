@@ -109,7 +109,7 @@ docker compose version
 - **If user has an NVIDIA GPU**:
   - Windows: Explain that WSL 2 handles CUDA passthrough automatically (no CUDA Toolkit needed on Windows host). Test with:
     ```bash
-    docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi
+    docker run --rm --gpus all nvidia/cuda:12.6.1-base-ubuntu22.04 nvidia-smi
     ```
   - Linux: Check that [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) is installed.
 

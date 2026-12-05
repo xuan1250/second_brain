@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  license-server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: license-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: license-server/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: node --test tests/api-error-and-sse.test.mts
+      - run: npm run build
+
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run pytest --noconftest tests/test_license_compliance_gate.py
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f docker-compose.yml config --quiet
+      - run: docker compose -f docker-compose.yml -f docker-compose.gpu.yml config --quiet
+      - name: Require immutable Qdrant digest
+        shell: bash
+        run: grep -Eq 'image: qdrant/qdrant:v1\.20\.2@sha256:[0-9a-f]{64}$' docker-compose.yml
+      - name: Validate Dockerfile syntax
+        shell: bash
+        run: |
+          docker buildx build --check -f Dockerfile .
+          docker buildx build --check -f Dockerfile.gpu .
+
+  license-compliance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject forbidden PDF packages in manifests
+        shell: bash
+        run: '! grep -RniE "(^|[[:space:]\"'"'"'=])(pymupdf|pymupdf4llm|fitz)([<>=[:space:]\"'"'"',]|$)" -- backend/pyproject.toml backend/uv.lock'
+      - name: Reject production placeholders in tracked Worker config
+        shell: bash
+        run: |
+          ! grep -nE '00000000-0000-0000-0000-000000000000|INSTALLER_SHA256 = "0{64}"|SEPAY_ACCOUNT_NUMBER = "0+"|POLAR_PRODUCT_MAP_JSON = "\{\}"' license-server/wrangler.toml

@@ -38,6 +38,7 @@ function resolvePolarPlan(env: Env, data: Record<string, unknown>): PaidLicenseP
   if (productId && productMap[productId]) {
     return productMap[productId];
   }
+  if (env.DEPLOYMENT_ENV === "production") return null;
 
   const meta =
     (data.metadata as Record<string, unknown> | undefined) ||

@@ -64,7 +64,7 @@ PYTHON BACKEND & DESKTOP SHELL PACKAGES
 - `torch`, `torchvision`
   License: BSD-3-Clause
   Note: CPU-only wheels are bundled in `{app}\venv`. If you select NVIDIA GPU
-  Accelerated Mode (CUDA 12.4), `uv.exe` downloads CUDA 12.4 PyTorch and
+  Accelerated Mode (CUDA 12.6), `uv.exe` downloads CUDA 12.6 PyTorch and
   `onnxruntime-gpu` wheels from PyTorch / PyPI into `%LOCALAPPDATA%\SecondBrain\runtime\venv`.
 
 - `Pillow`

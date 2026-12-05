@@ -37,9 +37,9 @@ If developing on an NVIDIA GPU workstation/laptop and wishing to run with CUDA a
 cd backend
 uv sync --frozen
 
-# Install CUDA 12.4 PyTorch and ONNX Runtime GPU wheels into .venv:
+# Install CUDA 12.6 PyTorch and ONNX Runtime GPU wheels into .venv:
 uv pip install --reinstall-package torch --reinstall-package torchvision \
-  --index-url https://download.pytorch.org/whl/cu124 \
+  --index-url https://download.pytorch.org/whl/cu126 \
   "torch>=2.4.0" "torchvision>=0.19.0"
 uv pip uninstall onnxruntime
 uv pip install "onnxruntime-gpu==1.20.0"

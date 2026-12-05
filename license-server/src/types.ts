@@ -116,6 +116,7 @@ export interface Env {
   POLAR_PRODUCT_MAP_JSON?: string;
   POLAR_API_BASE_URL?: string;
   RESEND_API_BASE_URL?: string;
+  DEPLOYMENT_ENV?: "test" | "staging" | "production" | string;
 }
 
 export interface ServiceResult<T> {

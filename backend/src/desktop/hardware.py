@@ -161,7 +161,7 @@ def recommend_compute_profile(
         disk_status = "limited"
         if not cuda_disk_sufficient:
             warnings.append(
-                f"Free disk space is {free_disk_gb:.1f} GB (< 12.0 GB required for CUDA 12.4 wheels, < 15.0 GB recommended)."
+                f"Free disk space is {free_disk_gb:.1f} GB (< 12.0 GB required for CUDA 12.6 wheels, < 15.0 GB recommended)."
             )
         else:
             warnings.append(
@@ -182,13 +182,13 @@ def recommend_compute_profile(
             recommended_profile: Literal["cpu", "cuda"] = "cuda"
             recommendation_reason = (
                 f"Detected NVIDIA GPU '{best_gpu.name}' with {vram_val:.1f} GB VRAM (>= 4.0 GB) "
-                f"and {free_disk_gb:.1f} GB free disk space; NVIDIA CUDA 12.4 mode is recommended."
+                f"and {free_disk_gb:.1f} GB free disk space; NVIDIA CUDA 12.6 mode is recommended."
             )
         else:
             recommended_profile = "cpu"
             recommendation_reason = (
                 f"Detected CUDA-capable NVIDIA GPU '{best_gpu.name}' ({vram_val:.1f} GB VRAM), "
-                f"but only {free_disk_gb:.1f} GB disk space is free (< 12.0 GB required for CUDA 12.4 wheels); "
+                f"but only {free_disk_gb:.1f} GB disk space is free (< 12.0 GB required for CUDA 12.6 wheels); "
                 "Standard CPU mode is recommended instead."
             )
     elif nvidia_gpus:

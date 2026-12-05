@@ -862,14 +862,14 @@
             <input type="radio" name="compute_profile" value="cuda" id="radio-cuda" />
             <div class="profile-body">
               <div class="profile-head">
-                <span class="profile-name">NVIDIA GPU Accelerated Mode (CUDA 12.4)</span>
+                <span class="profile-name">NVIDIA GPU Accelerated Mode (CUDA 12.6)</span>
                 <span id="badge-rec-cuda" class="pill pill-sky hidden">Recommended</span>
               </div>
               <div class="profile-desc">
                 Accelerates BGE-M3 dense/sparse vectors and Docling layout inference on NVIDIA GPUs (&ge; 4 GB VRAM).
               </div>
               <div class="profile-footnote" id="cuda-venv-footnote">
-                Additional download: +2.5 GB CUDA 12.4 wheels stored in %LOCALAPPDATA%\SecondBrain\runtime\venv
+                Additional download: +2.5 GB CUDA 12.6 wheels stored in %LOCALAPPDATA%\SecondBrain\runtime\venv
               </div>
               <div id="cuda-compat-alert" class="alert alert-warn hidden" style="margin-top: 8px;"></div>
             </div>
@@ -878,7 +878,7 @@
 
         <label class="checkbox-row hidden" id="force-cuda-row">
           <input type="checkbox" id="force-cuda-checkbox" />
-          <span>Override hardware check and allow CUDA 12.4 wheel setup anyway (not recommended without &ge; 4 GB NVIDIA VRAM and &ge; 12 GB free disk)</span>
+          <span>Override hardware check and allow CUDA 12.6 wheel setup anyway (not recommended without &ge; 4 GB NVIDIA VRAM and &ge; 12 GB free disk)</span>
         </label>
 
         <div id="sparse-mode-panel" class="alert alert-info hidden">
@@ -917,7 +917,7 @@
           <div class="check-left">
             <span class="status-dot"></span>
             <div>
-              <div class="check-title">Compute Runtime (CPU / CUDA 12.4)</div>
+              <div class="check-title">Compute Runtime (CPU / CUDA 12.6)</div>
               <div class="check-sub">Verifies or installs active runtime environment</div>
             </div>
           </div>
@@ -1373,7 +1373,7 @@
         }
 
         if (hw.gpu_status === "cuda_compatible") {
-          setPill(el.gpuStatusPill, "CUDA 12.4 Compatible", "pill-success");
+          setPill(el.gpuStatusPill, "CUDA 12.6 Compatible", "pill-success");
         } else if (hw.gpu_status === "nvidia_low_vram") {
           setPill(el.gpuStatusPill, "Low VRAM (<4 GB)", "pill-warn");
         } else {
@@ -1393,7 +1393,7 @@
 
         setPill(
           el.hwRecPill,
-          hw.recommended_profile === "cuda" ? "Recommended: CUDA 12.4" : "Recommended: Standard CPU",
+          hw.recommended_profile === "cuda" ? "Recommended: CUDA 12.6" : "Recommended: Standard CPU",
           hw.recommended_profile === "cuda" ? "pill-sky" : "pill-success"
         );
 
@@ -1435,7 +1435,7 @@
           cudaIssues.push("No NVIDIA GPU with >= 4.0 GB VRAM detected.");
         }
         if (hw.cuda_disk_sufficient === false) {
-          cudaIssues.push("Free disk space is below the 12.0 GB minimum required for CUDA 12.4 wheels.");
+          cudaIssues.push("Free disk space is below the 12.0 GB minimum required for CUDA 12.6 wheels.");
         }
 
         if (cudaIssues.length > 0) {
@@ -1527,7 +1527,7 @@
           state.selectedProfile = data.active_profile || "cpu";
         } else if (state.mode === "switch") {
           el.pageTitle.textContent = "Second Brain — Hardware & Compute Mode";
-          el.pageSubtitle.textContent = "Safely switch between CPU and NVIDIA CUDA 12.4 runtimes while preserving your corpus sparse index.";
+          el.pageSubtitle.textContent = "Safely switch between CPU and NVIDIA CUDA 12.6 runtimes while preserving your corpus sparse index.";
           setPill(el.modePill, "Compute Switcher", "pill-sky");
           el.btnReturnWorkspace.classList.remove("hidden");
           state.selectedProfile = data.active_profile || (data.hardware && data.hardware.recommended_profile) || "cpu";
@@ -1548,7 +1548,7 @@
         );
 
         if (data.cuda_venv_dir) {
-          el.cudaVenvFootnote.textContent = "Additional download: +2.5 GB CUDA 12.4 wheels stored in " + data.cuda_venv_dir;
+          el.cudaVenvFootnote.textContent = "Additional download: +2.5 GB CUDA 12.6 wheels stored in " + data.cuda_venv_dir;
         }
         el.modelsDirLabel.textContent = data.models_dir ? "Cache: " + data.models_dir : "";
         if (data.models_ready && data.total_size_mb) {

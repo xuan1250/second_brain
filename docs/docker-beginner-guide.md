@@ -161,7 +161,7 @@ The application runs as two orchestrated Docker services communicating over an i
 |---|---|---|
 | **Setup Complexity** | Zero configuration; runs anywhere | Requires NVIDIA Driver + WSL2 / Container Toolkit |
 | **Docker Compose Command** | `docker compose up -d --build` | `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build` |
-| **Docker Image** | Lightweight `Dockerfile` (~2.1 GB) | `Dockerfile.gpu` (~3.8 GB with CUDA 12.4 + Tensor Cores) |
+| **Docker Image** | Lightweight `Dockerfile` (~2.1 GB) | `Dockerfile.gpu` (~3.8 GB with CUDA 12.6 + Tensor Cores) |
 | **Embedding Generation** | BGE-M3 on CPU + FastEmbed BM25 | Native BGE-M3 `float16` single-pass dense + learned sparse |
 | **PDF Ingestion Speed** | 0.4s (digital text) to 25s (scanned) | 0.4s (digital text) to 5s–10s (complex layout / OCR) |
 | **VRAM Consumption** | **0 MB VRAM** (pure host CPU) | ~1.2 GB resting; peaks at ~3.5 GB during active layout parsing |
@@ -283,7 +283,7 @@ If your machine has an NVIDIA GPU (RTX series or Quadro/Tesla workstation GPUs) 
   - Install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
   - Test GPU passthrough inside Docker:
     ```bash
-    docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi
+    docker run --rm --gpus all nvidia/cuda:12.6.1-base-ubuntu22.04 nvidia-smi
     ```
 
 ---
@@ -451,7 +451,7 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 
 #### What happens in GPU mode:
 - Applies the `docker-compose.gpu.yml` override file.
-- Builds [`Dockerfile.gpu`](../Dockerfile.gpu) with CUDA 12.4 (`cu124`) PyTorch wheels and `onnxruntime-gpu==1.20.0`.
+- Builds [`Dockerfile.gpu`](../Dockerfile.gpu) with CUDA 12.6 (`cu126`) PyTorch wheels and `onnxruntime-gpu==1.20.0`.
 - Passes the host GPU into the container with Tensor Core acceleration.
 - Embeddings and OCR run up to **5x–10x faster** on complex scanned documents.
 
@@ -1074,7 +1074,7 @@ If you want a completely offline, air-gapped Second Brain using local open-sourc
    ```bash
    docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
    ```
-2. Verify that `docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi` works on your host.
+2. Verify that `docker run --rm --gpus all nvidia/cuda:12.6.1-base-ubuntu22.04 nvidia-smi` works on your host.
 3. On Windows, check Docker Desktop -> Settings -> Resources -> WSL Integration to ensure your Linux distro is checked.
 
 ---

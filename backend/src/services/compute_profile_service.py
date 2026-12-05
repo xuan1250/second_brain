@@ -140,7 +140,7 @@ async def update_compute_profile_settings(
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"CUDA 12.4 wheels require at least 12.0 GB free disk space "
+                    f"CUDA 12.6 wheels require at least 12.0 GB free disk space "
                     f"(found {report.free_disk_gb:.1f} GB). Pass force=true to override."
                 ),
             )
@@ -174,7 +174,7 @@ async def update_compute_profile_settings(
 
     if wheel_install_required:
         message = (
-            "Compute profile set to 'cuda'. CUDA 12.4 runtime wheels must be installed "
+            "Compute profile set to 'cuda'. CUDA 12.6 runtime wheels must be installed "
             "and the backend sidecar restarted."
         )
     elif restart_required:

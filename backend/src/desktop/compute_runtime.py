@@ -1,4 +1,4 @@
-"""CPU / NVIDIA CUDA 12.4 compute runtime switching and sparse-mode corpus policy."""
+"""CPU / NVIDIA CUDA 12.6 compute runtime switching and sparse-mode corpus policy."""
 from __future__ import annotations
 
 import hashlib
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_CUDA_INDEX_URL = "https://download.pytorch.org/whl/cu124"
+_CUDA_INDEX_URL = "https://download.pytorch.org/whl/cu126"
 _BASE_SYNCED_MARKER = ".base_synced"
 
 
@@ -116,7 +116,7 @@ def ensure_compute_runtime(
     verify_runtime_fn: Callable[[Path], RuntimeCheckResult],
     uv_sync_cmd_fn: Callable[[str], list[str]] | None = None,
 ) -> ComputeRuntimeResult:
-    """Switch compute runtime between CPU and CUDA 12.4 in isolated user runtime virtualenv."""
+    """Switch compute runtime between CPU and CUDA 12.6 in isolated user runtime virtualenv."""
     if is_backend_running is not None and is_backend_running():
         raise RuntimeError(
             "Backend sidecar must be stopped before modifying Python compute runtime wheels "
@@ -254,7 +254,7 @@ def ensure_compute_runtime(
     steps.extend(
         [
             (
-                "install_torch_cu124",
+                "install_torch_cu126",
                 45.0,
                 80.0,
                 [
@@ -275,7 +275,7 @@ def ensure_compute_runtime(
                 ],
                 sync_cwd,
                 base_env,
-                "Downloading PyTorch + torchvision CUDA 12.4 wheels...",
+                "Downloading PyTorch + torchvision CUDA 12.6 wheels...",
             ),
             (
                 "uninstall_onnxruntime",
@@ -356,7 +356,7 @@ def ensure_compute_runtime(
                 step_name,
                 start_pct,
                 f"Command failed (exit code {rc}) at step '{step_name}' "
-                f"(index: {_CUDA_INDEX_URL if 'cu124' in ' '.join(cmd) else 'PyPI'}): "
+                f"(index: {_CUDA_INDEX_URL if 'cu126' in ' '.join(cmd) else 'PyPI'}): "
                 f"{tail or 'see launcher.log for details'}",
             )
 
@@ -386,7 +386,7 @@ def ensure_compute_runtime(
     )
     save_desktop_config(config, paths)
 
-    detail = "NVIDIA CUDA 12.4 runtime environment is ready."
+    detail = "NVIDIA CUDA 12.6 runtime environment is ready."
     emit_progress_fn(
         progress_cb,
         step="complete",

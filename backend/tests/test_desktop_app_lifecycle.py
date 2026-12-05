@@ -277,7 +277,7 @@ def _cuda_hw_report() -> HardwareReport:
         cuda_disk_sufficient=True,
         recommended_profile="cuda",
         recommended_upload_mode="auto",
-        recommendation_reason="NVIDIA CUDA 12.4 recommended.",
+        recommendation_reason="NVIDIA CUDA 12.6 recommended.",
     )
 
 
@@ -298,7 +298,7 @@ def test_setup_ui_html_is_offline_self_contained_and_complete():
     # All 6 required model groups + runtime checks + sparse reindex checkbox + bridge methods
     for required_token in (
         "C-Extension Self-Test",
-        "Compute Runtime (CPU / CUDA 12.4)",
+        "Compute Runtime (CPU / CUDA 12.6)",
         "BAAI/bge-m3",
         "convaiinnovations/laya-multilingual",
         "Qdrant/bm25",

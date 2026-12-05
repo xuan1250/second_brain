@@ -1,4 +1,4 @@
-"""First-run C-extension verification, CPU/CUDA 12.4 wheel switcher, and resumable model bootstrap."""
+"""First-run C-extension verification, CPU/CUDA 12.6 wheel switcher, and resumable model bootstrap."""
 from __future__ import annotations
 
 import os
@@ -57,7 +57,7 @@ from src.desktop.runtime_verify import (
 
 
 class RuntimeBootstrapService:
-    """Verify native runtimes, manage CPU/CUDA 12.4 venv wheels, and download offline model weights."""
+    """Verify native runtimes, manage CPU/CUDA 12.6 venv wheels, and download offline model weights."""
 
     def __init__(
         self,
@@ -184,7 +184,7 @@ class RuntimeBootstrapService:
         verify_runtime: bool = False,
         progress_cb: Callable[[BootstrapProgress], None] | None = None,
     ) -> ComputeRuntimeResult:
-        """Switch compute runtime between CPU and CUDA 12.4 in isolated user runtime virtualenv."""
+        """Switch compute runtime between CPU and CUDA 12.6 in isolated user runtime virtualenv."""
         return ensure_compute_runtime(
             self.paths,
             self.config,

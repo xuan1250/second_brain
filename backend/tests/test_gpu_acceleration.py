@@ -466,7 +466,9 @@ def test_docker_artifacts_contracts() -> None:
     dockerfile_gpu = root / "Dockerfile.gpu"
     assert dockerfile_gpu.is_file(), "Dockerfile.gpu must exist at repository root"
     content = dockerfile_gpu.read_text(encoding="utf-8")
-    assert "TORCH_CUDA_INDEX_URL=https://download.pytorch.org/whl/cu124" in content
+    assert "TORCH_CUDA_INDEX_URL=https://download.pytorch.org/whl/cu126" in content
+    assert "ARG TORCH_VERSION=2.14.1" in content
+    assert "ARG TORCHVISION_VERSION=0.29.1" in content
     assert "uv pip install" in content
     assert "--reinstall-package torch" in content
     assert "NVIDIA_VISIBLE_DEVICES=all" in content
