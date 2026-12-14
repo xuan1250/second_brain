@@ -713,7 +713,7 @@ def _make_active_license_service(paths: DesktopPaths, cfg: DesktopConfig) -> Mag
         "days_remaining": 365,
         "requires_online_refresh": False,
         "offline_grace": False,
-        "purchase_url": "https://license.secondbrain.app/checkout",
+        "purchase_url": "https://second-brain-license-server.minhxuan-do-9999.workers.dev/checkout",
     }
     svc.get_status_summary.return_value = summary
     svc.startup_check.return_value = summary

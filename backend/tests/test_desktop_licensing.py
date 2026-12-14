@@ -328,6 +328,125 @@ def test_generation_cas_prevents_stale_refresh_from_overwriting_deactivation(tmp
     assert svc.get_status_summary()["reason"] == "deactivated"
 
 
+def test_activation_discards_stale_remote_result_after_newer_local_record(tmp_path: Path):
+    priv, pub_b64 = _make_keypair()
+    dev_hash = "e" * 64
+    paths = _make_paths(tmp_path)
+    t0 = datetime(2026, 11, 30, 12, 0, 0, tzinfo=timezone.utc)
+    client = MagicMock(spec=LicenseClient)
+    old_env = _sign_envelope(priv, device_hash=dev_hash, issued_at=t0, license_id="old")
+    remote_env = _sign_envelope(priv, device_hash=dev_hash, issued_at=t0, license_id="remote")
+    newer_env = _sign_envelope(priv, device_hash=dev_hash, issued_at=t0, license_id="newer")
+
+    svc = DesktopLicenseService(
+        paths=paths,
+        client=client,
+        public_key_b64=pub_b64,
+        device_hash_fn=lambda: dev_hash,
+        now_fn=lambda: t0,
+    )
+    svc.storage.write_record_cas(
+        StoredLicenseRecord(
+            license_key="SB-OLD-1111-2222-3333",
+            activation_token="old-token",
+            envelope=old_env,
+            last_seen_utc=t0.isoformat(),
+        ),
+        expected_generation=0,
+        expected_device_hash=dev_hash,
+        public_key_b64=pub_b64,
+    )
+
+    def activate_then_newer(**_kwargs: Any) -> dict[str, Any]:
+        svc.storage.write_record_cas(
+            StoredLicenseRecord(
+                license_key="SB-NEWER-1111-2222-3333",
+                activation_token="newer-token",
+                envelope=newer_env,
+                last_seen_utc=t0.isoformat(),
+            ),
+            expected_generation=1,
+            expected_device_hash=dev_hash,
+            public_key_b64=pub_b64,
+        )
+        return {"activation_token": "remote-token", "envelope": remote_env.model_dump()}
+
+    client.activate.side_effect = activate_then_newer
+    result = svc.activate("SB-REMOTE-1111-2222-3333")
+    assert result["stale_activation_discarded"] is True
+    assert result["license"]["masked_key"] == "••••-9XYZ"
+    current, payload, err = svc.storage.read_record(
+        expected_device_hash=dev_hash,
+        public_key_b64=pub_b64,
+    )
+    assert err is None
+    assert current is not None and current.activation_token == "newer-token"
+    assert payload is not None and payload.license_id == "newer"
+
+
+def test_stale_deactivation_does_not_claim_seat_release(tmp_path: Path):
+    priv, pub_b64 = _make_keypair()
+    dev_hash = "f" * 64
+    paths = _make_paths(tmp_path)
+    t0 = datetime(2026, 11, 30, 12, 0, 0, tzinfo=timezone.utc)
+    active_env = _sign_envelope(priv, device_hash=dev_hash, issued_at=t0, license_id="active")
+    newer_env = _sign_envelope(priv, device_hash=dev_hash, issued_at=t0, license_id="newer", status="active")
+    client = MagicMock(spec=LicenseClient)
+    client.deactivate.return_value = {
+        "seats_used": 0,
+        "envelope": _sign_envelope(priv, device_hash=dev_hash, issued_at=t0, license_id="active", status="deactivated", seats_used=0).model_dump(),
+    }
+    svc = DesktopLicenseService(
+        paths=paths,
+        client=client,
+        public_key_b64=pub_b64,
+        device_hash_fn=lambda: dev_hash,
+        now_fn=lambda: t0,
+    )
+    svc.storage.write_record_cas(
+        StoredLicenseRecord(
+            license_key="SB-ACTIVE-1111-2222-3333",
+            activation_token="active-token",
+            envelope=active_env,
+            last_seen_utc=t0.isoformat(),
+        ),
+        expected_generation=0,
+        expected_device_hash=dev_hash,
+        public_key_b64=pub_b64,
+    )
+    original_read = svc.storage.read_record
+    read_count = {"value": 0}
+
+    def read_then_newer(*args: Any, **kwargs: Any):
+        result = original_read(*args, **kwargs)
+        read_count["value"] += 1
+        if read_count["value"] == 1:
+            svc.storage.write_record_cas(
+                StoredLicenseRecord(
+                    license_key="SB-NEWER-1111-2222-3333",
+                    activation_token="newer-token",
+                    envelope=newer_env,
+                    last_seen_utc=t0.isoformat(),
+                ),
+                expected_generation=1,
+                expected_device_hash=dev_hash,
+                public_key_b64=pub_b64,
+            )
+        return result
+
+    with patch.object(svc.storage, "read_record", side_effect=read_then_newer):
+        result = svc.deactivate()
+    assert result["stale_deactivation_discarded"] is True
+    assert result["ok"] is False
+    current, payload, err = original_read(
+        expected_device_hash=dev_hash,
+        public_key_b64=pub_b64,
+    )
+    assert err is None
+    assert current is not None and current.activation_token == "newer-token"
+    assert payload is not None and payload.license_id == "newer"
+
+
 def test_failed_network_deactivation_does_not_claim_seat_release(tmp_path: Path):
     priv, pub_b64 = _make_keypair()
     dev_hash = "c" * 64

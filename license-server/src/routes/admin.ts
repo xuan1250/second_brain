@@ -1,6 +1,7 @@
 import { normalizeLicenseKey, sha256Hex, timingSafeEqualString } from "../crypto.ts";
 import { jsonResponse, readJsonBody } from "../http.ts";
 import { drainEmailOutbox } from "../services/email-service.ts";
+import { isManualIssuanceOnly } from "../services/production-config.ts";
 import { issueLicenseWithOutbox, reissueLicenseKey } from "../services/license-service.ts";
 import type { DeviceActivationRow, Env, LicenseRow, PaidLicensePlan } from "../types.ts";
 
@@ -67,6 +68,12 @@ export async function handleAdminRoute(
         ? body.external_ref.trim()
         : null;
     const sendEmail = body.send_email === true;
+    if (isManualIssuanceOnly(env) && sendEmail) {
+      return jsonResponse(
+        { ok: false, error_code: "manual_delivery_required", message: "Manual issuance mode requires administrator-controlled key delivery." },
+        400,
+      );
+    }
 
     const issued = await issueLicenseWithOutbox(env, {
       plan: plan as PaidLicensePlan | "trial",
@@ -137,9 +144,16 @@ export async function handleAdminRoute(
   const reissueMatch = pathname.match(/^\/v1\/admin\/licenses\/([^/]+)\/reissue-key$/);
   if (request.method === "POST" && reissueMatch) {
     const body = (await readJsonBody<{ send_email?: unknown }>(request)) ?? {};
+    const sendEmail = body.send_email === true;
+    if (isManualIssuanceOnly(env) && sendEmail) {
+      return jsonResponse(
+        { ok: false, error_code: "manual_delivery_required", message: "Manual issuance mode requires administrator-controlled key delivery." },
+        400,
+      );
+    }
     const res = await reissueLicenseKey(env, {
       licenseId: reissueMatch[1],
-      sendEmail: body.send_email === true,
+      sendEmail,
     });
     return jsonResponse(res.body, res.status);
   }

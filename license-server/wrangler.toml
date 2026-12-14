@@ -20,22 +20,25 @@ name = "second-brain-license-server-staging"
 workers_dev = true
 [env.staging.vars]
 DEPLOYMENT_ENV = "staging"
+LICENSE_ISSUANCE_MODE = "manual"
 
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "second-brain-licenses-staging"
-database_id = "REPLACE_WITH_STAGING_D1_ID"
+database_id = "aef495b9-5126-4dad-be24-61b84eee57ec"
 migrations_dir = "migrations"
 
 [env.production]
 name = "second-brain-license-server"
+workers_dev = true
 [env.production.vars]
 DEPLOYMENT_ENV = "production"
+LICENSE_ISSUANCE_MODE = "manual"
 
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "second-brain-licenses"
-database_id = "REPLACE_WITH_PRODUCTION_D1_ID"
+database_id = "66613197-8dcc-47d9-9ff1-e9bfe651e9e1"
 migrations_dir = "migrations"
 
 # Public production values are injected only after the exact installer artifact is hosted.

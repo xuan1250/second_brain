@@ -29,8 +29,16 @@ function isPolarProductMap(value: string): boolean {
   }
 }
 
+export function isManualIssuanceOnly(env: Env): boolean {
+  return (env.LICENSE_ISSUANCE_MODE || "").trim().toLowerCase() === "manual";
+}
+
 export function getProductionConfigError(env: Env): string | null {
-  const checks: Array<[string, string | undefined, (value: string) => boolean]> = [
+  const commonChecks: Array<[string, string | undefined, (value: string) => boolean]> = [
+    ["ED25519_PRIVATE_KEY_B64", env.ED25519_PRIVATE_KEY_B64, (value) => isBase64Key(value, [PKCS8_ED25519_LENGTH])],
+    ["ADMIN_API_KEY", env.ADMIN_API_KEY, (value) => value.length >= 16],
+  ];
+  const automatedChecks: Array<[string, string | undefined, (value: string) => boolean]> = [
     ["DOWNLOAD_EXE_URL", env.DOWNLOAD_EXE_URL, (value) => /^https:\/\//i.test(value)],
     ["INSTALLER_SHA256", env.INSTALLER_SHA256, (value) => /^[a-f0-9]{64}$/i.test(value) && !ZERO_HASH.test(value)],
     ["SEPAY_BANK_NAME", env.SEPAY_BANK_NAME, (value) => value.length > 0],
@@ -40,14 +48,13 @@ export function getProductionConfigError(env: Env): string | null {
     ["SEPAY_MONTHLY_VND", env.SEPAY_MONTHLY_VND, (value) => Number.isInteger(Number(value)) && Number(value) > 0],
     ["SEPAY_YEARLY_VND", env.SEPAY_YEARLY_VND, (value) => Number.isInteger(Number(value)) && Number(value) > 0],
     ["SEPAY_PERPETUAL_VND", env.SEPAY_PERPETUAL_VND, (value) => Number.isInteger(Number(value)) && Number(value) > 0],
-    ["ED25519_PRIVATE_KEY_B64", env.ED25519_PRIVATE_KEY_B64, (value) => isBase64Key(value, [PKCS8_ED25519_LENGTH])],
     ["OUTBOX_ENCRYPTION_KEY_B64", env.OUTBOX_ENCRYPTION_KEY_B64, (value) => isBase64Key(value, [32])],
-    ["ADMIN_API_KEY", env.ADMIN_API_KEY, (value) => value.length >= 16],
     ["POLAR_WEBHOOK_SECRET", env.POLAR_WEBHOOK_SECRET, (value) => value.length >= 16],
     ["SEPAY_WEBHOOK_API_KEY", env.SEPAY_WEBHOOK_API_KEY, (value) => value.length >= 16],
     ["RESEND_API_KEY", env.RESEND_API_KEY, (value) => value.length >= 16],
     ["POLAR_PRODUCT_MAP_JSON", env.POLAR_PRODUCT_MAP_JSON, isPolarProductMap],
   ];
+  const checks = isManualIssuanceOnly(env) ? commonChecks : [...commonChecks, ...automatedChecks];
 
   const error = checks.find(([, value, predicate]) => !value?.trim() || !predicate(value.trim()));
   if (error) return `${error[0]} is missing or invalid`;

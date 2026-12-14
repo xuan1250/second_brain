@@ -9,6 +9,7 @@ import {
 import { jsonResponse } from "../http.ts";
 import { drainEmailOutbox, prepareOutboxInsertStatement } from "../services/email-service.ts";
 import { defaultDurationDaysForPlan, issueLicenseWithOutbox } from "../services/license-service.ts";
+import { isManualIssuanceOnly } from "../services/production-config.ts";
 import type { CheckoutOrderRow, Env, LicenseRow, PaidLicensePlan } from "../types.ts";
 
 function parsePolarProductMap(env: Env): Record<string, PaidLicensePlan> {
@@ -530,6 +531,12 @@ export async function handleWebhookRoute(
 ): Promise<Response | null> {
   if (request.method !== "POST") {
     return null;
+  }
+  if (isManualIssuanceOnly(env) && (pathname === "/v1/webhooks/polar" || pathname === "/v1/webhooks/sepay")) {
+    return jsonResponse(
+      { ok: false, error_code: "payment_scope_disabled", message: "Automated payment webhooks are disabled for this issuance mode." },
+      404,
+    );
   }
   if (pathname === "/v1/webhooks/polar") {
     return handlePolarWebhook(request, env);

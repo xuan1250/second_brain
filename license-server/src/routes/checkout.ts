@@ -6,6 +6,7 @@ import {
 } from "../crypto.ts";
 import { getClientIp, htmlResponse, jsonResponse, readJsonBody } from "../http.ts";
 import { checkRateLimit } from "../services/license-service.ts";
+import { isManualIssuanceOnly } from "../services/production-config.ts";
 import type { CheckoutOrderRow, Env, PaidLicensePlan } from "../types.ts";
 
 const ORDER_TTL_MS = 30 * 60 * 1000;
@@ -136,6 +137,17 @@ export async function handleCheckoutRoute(
   env: Env,
   url: URL,
 ): Promise<Response | null> {
+  const isCheckoutPath =
+    url.pathname === "/checkout" ||
+    url.pathname === "/v1/checkout/sepay-intent" ||
+    url.pathname.startsWith("/v1/checkout/orders/");
+  if (isManualIssuanceOnly(env) && isCheckoutPath) {
+    return jsonResponse(
+      { ok: false, error_code: "payment_scope_disabled", message: "Automated checkout is disabled for this issuance mode." },
+      404,
+    );
+  }
+
   if (request.method === "GET" && url.pathname === "/checkout") {
     return htmlResponse(CHECKOUT_PAGE_HTML, 200);
   }

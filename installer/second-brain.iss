@@ -1246,8 +1246,20 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   UserRoot, DataDir, ConfigDir, ConfigPath, CustomDataDir, CustomModelsDir: string;
+  AppRoot: string;
   ShouldPurge: Boolean;
 begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    { The uninstaller can remove its registry entry before [UninstallDelete]
+      finishes deleting a large payload. Retry the application-only cleanup
+      after the uninstall phase; never touch the separate user-data root here. }
+    AppRoot := ExpandConstant('{app}');
+    if DirExists(AppRoot) then
+      DelTree(AppRoot, True, True, True);
+    Exit;
+  end;
+
   if CurUninstallStep <> usUninstall then
     Exit;
 

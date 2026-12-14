@@ -117,6 +117,7 @@ export interface Env {
   POLAR_API_BASE_URL?: string;
   RESEND_API_BASE_URL?: string;
   DEPLOYMENT_ENV?: "test" | "staging" | "production" | string;
+  LICENSE_ISSUANCE_MODE?: "manual" | "automated" | string;
 }
 
 export interface ServiceResult<T> {

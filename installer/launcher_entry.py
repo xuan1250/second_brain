@@ -33,6 +33,18 @@ def _guard_windowless_stdio() -> None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 
+def _configure_tls_ca() -> None:
+    """Use the bundled Mozilla CA set for the managed Python runtime."""
+    try:
+        import certifi
+
+        os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+    except Exception:
+        # Keep startup independent of optional diagnostics; urllib will report
+        # the underlying TLS error if no usable CA bundle is available.
+        pass
+
+
 def _configure_runtime_paths() -> Path:
     """Resolve packaged (`{app}\\app\\backend`) or repo (`<repo>\\backend`) layout and wire `sys.path`."""
     entry_path = Path(__file__).resolve()
@@ -64,6 +76,7 @@ def main() -> int:
     """Initialize frozen/spawn safety, stdio guards, and invoke `src.desktop.app.main()`."""
     multiprocessing.freeze_support()
     _guard_windowless_stdio()
+    _configure_tls_ca()
     if sys.platform == "win32" and "--quit" not in sys.argv[1:]:
         _set_app_user_model_id()
     _configure_runtime_paths()

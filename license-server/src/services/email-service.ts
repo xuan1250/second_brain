@@ -133,6 +133,9 @@ export async function drainEmailOutbox(
   env: Env,
   options?: { targetId?: string; nowMs?: number; limit?: number },
 ): Promise<DrainOutboxStats> {
+  if ((env.LICENSE_ISSUANCE_MODE || "").trim().toLowerCase() === "manual") {
+    return { processed: 0, sent: 0, retried: 0, reconcile_required: 0, dry_run_pending: 0 };
+  }
   if (env.DEPLOYMENT_ENV === "production") {
     const configError = getProductionConfigError(env);
     if (configError) throw new Error(`Production configuration invalid: ${configError}`);

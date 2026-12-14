@@ -16,8 +16,8 @@ from src.desktop.io_utils import atomic_write_json
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_LICENSE_SERVER_URL = "https://license.secondbrain.app"
-DEFAULT_PURCHASE_URL = "https://license.secondbrain.app/checkout"
+DEFAULT_LICENSE_SERVER_URL = "https://second-brain-license-server.minhxuan-do-9999.workers.dev"
+DEFAULT_PURCHASE_URL = "https://second-brain-license-server.minhxuan-do-9999.workers.dev/checkout"
 
 
 def _venv_python_relpath() -> Path:

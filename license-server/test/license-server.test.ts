@@ -74,6 +74,13 @@ function buildRuntimeEnv(secrets: TestSecrets, overrides?: Partial<Env>): Env {
   };
 }
 
+function buildManualEnv(secrets: TestSecrets): Env {
+  return buildRuntimeEnv(secrets, {
+    DEPLOYMENT_ENV: "production",
+    LICENSE_ISSUANCE_MODE: "manual",
+  });
+}
+
 async function signStandardWebhook(params: {
   secret: string;
   webhookId: string;
@@ -137,6 +144,46 @@ describe("Cloudflare Worker + D1 License Server", () => {
       testEnv.DB.prepare("DELETE FROM rate_limits"),
       testEnv.DB.prepare("DELETE FROM licenses"),
     ]);
+  });
+
+  it("blocks automated checkout and payment webhooks while allowing manual admin issuance", async () => {
+    const secrets = await generateTestSecrets();
+    const env = buildManualEnv(secrets);
+
+    const checkout = await callWorker(env, "/checkout", { method: "GET" });
+    expect(checkout.status).toBe(404);
+    expect(checkout.json.error_code).toBe("payment_scope_disabled");
+
+    const webhook = await callWorker(env, "/v1/webhooks/sepay", {
+      method: "POST",
+      headers: { Authorization: `Apikey ${secrets.sepayApiKey}` },
+      body: JSON.stringify({ id: 1, transferType: "in" }),
+    });
+    expect(webhook.status).toBe(404);
+    expect(webhook.json.error_code).toBe("payment_scope_disabled");
+
+    const issued = await callWorker(env, "/v1/admin/licenses/issue", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secrets.adminApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ plan: "perpetual", send_email: false }),
+    });
+    expect(issued.status).toBe(201);
+    expect(issued.json.license_key).toMatch(/^SB-/);
+    expect(issued.json.outbox_id).toBeNull();
+
+    const rejectedEmail = await callWorker(env, "/v1/admin/licenses/issue", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secrets.adminApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ plan: "perpetual", send_email: true }),
+    });
+    expect(rejectedEmail.status).toBe(400);
+    expect(rejectedEmail.json.error_code).toBe("manual_delivery_required");
   });
 
   it("verifies Ed25519 interoperability vector inside the pinned Workers runtime", async () => {

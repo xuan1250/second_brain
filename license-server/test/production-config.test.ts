@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getProductionConfigError } from "../src/services/production-config.ts";
+import { getProductionConfigError, isManualIssuanceOnly } from "../src/services/production-config.ts";
 const validConfig = {
   DOWNLOAD_EXE_URL: "https://downloads.example.test/app.exe",
   INSTALLER_SHA256: "a".repeat(64),
@@ -32,5 +32,16 @@ describe("production configuration validation", () => {
     ["POLAR_PRODUCT_MAP_JSON", { POLAR_PRODUCT_MAP_JSON: "{}" }],
   ])("rejects placeholder %s", (_name, override) => {
     expect(getProductionConfigError({ ...productionConfig, ...override } as never)).toContain(_name);
+  });
+
+  it("allows manual issuance production config without payment or delivery secrets", () => {
+    const manualConfig = {
+      DEPLOYMENT_ENV: "production",
+      LICENSE_ISSUANCE_MODE: "manual",
+      ED25519_PRIVATE_KEY_B64: "A".repeat(64),
+      ADMIN_API_KEY: "admin-key-123456",
+    };
+    expect(isManualIssuanceOnly(manualConfig as never)).toBe(true);
+    expect(getProductionConfigError(manualConfig as never)).toBeNull();
   });
 });

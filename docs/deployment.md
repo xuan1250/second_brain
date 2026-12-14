@@ -308,13 +308,14 @@ The launcher, the running process, and both shortcuts share the `SecondBrain.Des
 
 ### Desktop troubleshooting
 
+- **Packaged TLS trust:** the managed Python runtime uses the bundled `certifi` CA bundle through `SSL_CERT_FILE` configured by `installer/launcher_entry.py`. Do not disable certificate verification or rely on the host machine's OpenSSL CA path.
 - **API keys and default provider:** the desktop app has no `backend/.env`. Keys saved in **Settings** live in SQLite (`WorkspaceSettings` under `%LOCALAPPDATA%\SecondBrain\data\db`) and are restored at every start. An optional `%LOCALAPPDATA%\SecondBrain\config\.env` is read as a fallback when no UI key exists for a provider.
 - **Leftover `python.exe` / `qdrant.exe` after Quit:** check `%LOCALAPPDATA%\SecondBrain\logs\launcher.log`; shutdown is expected to finish in seconds. If processes survive a crash, the Win32 Job Object terminates them when the launcher exits.
 
 ### Clean uninstall lifecycle
 
 1. **Pre-uninstall auto-stop (`InitializeUninstall`):** If `Local\SecondBrainDesktopMutex` is held, the uninstaller automatically invokes `launcher_entry.py --quit` (waiting up to 10s cleanly so zero DLLs, executables, or SQLite files remain locked).
-2. **Binary & runtime removal (`[UninstallDelete]`):** Always removes `{app}` (`app`, `bin`, `python`, `venv`), Start Menu/Desktop shortcuts, `%LOCALAPPDATA%\SecondBrain\runtime`, `webview2_cache`, `logs`, and `data\models`. Both app upgrades and standard non-purge uninstalls preserve `%LOCALAPPDATA%\SecondBrain\config\license.bin` and `desktop_config.json`.
+2. **Binary & runtime removal (`[UninstallDelete]` and post-uninstall retry):** Always removes `{app}` (`app`, `bin`, `python`, `venv`), Start Menu/Desktop shortcuts, `%LOCALAPPDATA%\SecondBrain\runtime`, `webview2_cache`, `logs`, and `data\models`. The installer retries `{app}` cleanup after the uninstall phase so the uninstaller registration can be removed without leaving the application payload behind. Both app upgrades and standard non-purge uninstalls preserve `%LOCALAPPDATA%\SecondBrain\config\license.bin` and `desktop_config.json`.
 3. **Personal data prompt / `/PURGE=1`:** Interactive uninstalls ask whether to also delete personal documents, SQLite databases, and `%LOCALAPPDATA%\SecondBrain\config` (`license.bin`, `desktop_config.json`). Choosing **No** preserves user data and license credentials for future reinstalls; choosing **Yes** (or running the silent uninstaller with `/PURGE=1`) removes `%LOCALAPPDATA%\SecondBrain` completely along with any custom `data_dir_override` folder.
 
 ### Migrating data from Docker Compose to Desktop
@@ -343,6 +344,12 @@ Second Brain Desktop enforces commercial licensing on Windows via `SidecarSuperv
 
 Production and staging are separate Wrangler environments. Never deploy the bare default configuration.
 
+For the current private friends-only pilot, both environments use `LICENSE_ISSUANCE_MODE=manual`. The application administrator owns production Ed25519 key generation, rotation, and public-key fingerprint approval. Automated checkout, Polar/SePay payment webhooks, and email delivery are intentionally disabled; the administrator issues keys through the authenticated admin API with `send_email=false` and delivers the returned key out of band. This mode must not be represented as public-sale or automated-payment readiness.
+
+The pilot uses Cloudflare's free `workers.dev` hostname for staging and production; a purchased or custom domain is not required. Set `workers_dev = true` for each named Wrangler environment and use the hostname printed by the environment-scoped deploy. The actual account subdomain and Worker hostname are deployment inputs: record them in the restricted password-manager release record rather than inventing or hard-coding an account-specific value in this guide. Before building the friend-facing installer, point `DEFAULT_LICENSE_SERVER_URL` in [`backend/src/desktop/config.py`](../backend/src/desktop/config.py) to the exact production `workers.dev` URL; the `SECOND_BRAIN_LICENSE_SERVER_URL` environment override is for controlled testing and is not a substitute for the packaged release default.
+
+The pilot issues `perpetual` keys with the existing two-device seat limit by default. Store the final artifact hash, approved public-key fingerprint, license IDs, and restricted raw-key ledger in the administrator's password manager. If a device is lost or cannot be deactivated, revoke the affected license and issue a replacement key. The installer remains unsigned for this private pilot only; distribute its SHA-256 and SmartScreen guidance. These choices do not authorize public distribution, public checkout, automated payment, automated email, or code-signing readiness.
+
 1. Authenticate Wrangler and create one D1 database per environment:
    ```powershell
    cd license-server
@@ -356,25 +363,24 @@ Production and staging are separate Wrangler environments. Never deploy the bare
    npx wrangler d1 migrations apply second-brain-licenses-staging --remote --env staging
    npx wrangler d1 migrations apply second-brain-licenses --remote --env production
    ```
-3. Generate the Ed25519 keypair in approved custody and bind each required secret separately for both environments. From `license-server/`, use the environment-scoped form below without placing values in shell history or logs:
+3. Generate the Ed25519 keypair in administrator-approved custody and bind only the required secrets for the selected issuance mode. For the current `manual` pilot, bind `ED25519_PRIVATE_KEY_B64` and `ADMIN_API_KEY`; do not provision payment, Resend, or outbox secrets. From `license-server/`, use the environment-scoped form below without placing values in shell history or logs:
    ```powershell
    npx wrangler secret put ED25519_PRIVATE_KEY_B64 --env staging
-   npx wrangler secret put OUTBOX_ENCRYPTION_KEY_B64 --env staging
    npx wrangler secret put ADMIN_API_KEY --env staging
-   npx wrangler secret put POLAR_WEBHOOK_SECRET --env staging
-   npx wrangler secret put SEPAY_WEBHOOK_API_KEY --env staging
-   npx wrangler secret put RESEND_API_KEY --env staging
-   # Repeat the same six commands with `--env production` after staging validation.
+   # Repeat the two commands with `--env production` after staging validation.
+   # Automated mode, when explicitly approved later, additionally requires the
+   # outbox, payment-webhook, Resend, and product-mapping secrets listed in the
+   # repository's automated-release checklist.
    ```
    Never commit, echo, or print secret values.
-4. Set public variables (`DOWNLOAD_EXE_URL`, non-zero `INSTALLER_SHA256`, bank metadata, plan prices, and a three-entry Polar product map) in the protected environment configuration only after the exact installer artifact is hosted.
-5. Embed the matching public key (`DEFAULT_LICENSE_PUBLIC_KEY_B64` in `backend/src/desktop/licensing.py` or `SECOND_BRAIN_LICENSE_PUBLIC_KEY`), run tests/typecheck, then deploy staging first:
+4. In manual mode, no payment prices, bank metadata, checkout URL, Resend sender, or download checksum is required for license issuance. Keep any future automated-mode variables disabled until that scope is explicitly approved.
+5. Set the packaged desktop license-server URL to the approved production `workers.dev` hostname through `DEFAULT_LICENSE_SERVER_URL` in `backend/src/desktop/config.py`, then embed the public key whose fingerprint the administrator approved (`DEFAULT_LICENSE_PUBLIC_KEY_B64` in `backend/src/desktop/licensing.py` or `SECOND_BRAIN_LICENSE_PUBLIC_KEY` for controlled testing). Run tests/typecheck, then deploy staging first:
    ```powershell
    npm.cmd test
    npm.cmd run typecheck
    npx wrangler deploy --env staging
    ```
-6. Verify staging health, activation, renewal, deactivation, read-only behavior, SePay, Polar, email, and rollback before deploying the exact reviewed configuration to production:
+6. In the private manual pilot, verify staging health, administrator-issued activation, renewal, deactivation, Read-Only behavior, and rollback before deploying the exact reviewed configuration to production. Automated payment, checkout, and email checks remain deferred with the disabled mode:
    ```powershell
    npx wrangler deploy --env production
    ```
@@ -405,17 +411,22 @@ Non-secret pull-request gates are defined in [`.github/workflows/ci.yml`](../.gi
 powershell -ExecutionPolicy Bypass -File scripts/validate-deployment.ps1
 ```
 
-The release workflow uploads a traceable installer artifact and prints its SHA-256 but does not publish it or deploy the Worker automatically. Production publication requires environment approval. D1 IDs, signing keys, webhook/API secrets, payment credentials, `DOWNLOAD_EXE_URL`, `INSTALLER_SHA256`, and Polar product mappings are environment-specific release inputs; keep them in Wrangler environments/secrets or the approved secret manager, never in git or workflow logs. Configure distinct `staging` and `production` Worker/D1 environments and verify staging activation, lease refresh, deactivation, read-only `HTTP 402`, SePay, Polar, email, backup/restore, and rollback before promotion.
+The release workflow uploads a traceable installer artifact and prints its SHA-256 but does not publish it or deploy the Worker automatically. Production publication requires environment approval. The `workers.dev` hostname, D1 IDs, signing keys, webhook/API secrets, payment credentials, `DOWNLOAD_EXE_URL`, `INSTALLER_SHA256`, and Polar product mappings are environment-specific release inputs; keep them in Wrangler environments/secrets or the approved secret manager, never in git or workflow logs. Configure distinct `staging` and `production` Worker/D1 environments and verify staging activation, lease refresh, deactivation, read-only `HTTP 402`, the disabled-scope responses for SePay/Polar/email, backup/restore, and rollback before promotion.
 
 ### Commercial Release Checklist & Automated Copyleft Gate
 
 > [!NOTE]
 > **Automated Copyleft & Commercial License Gate Cleared:** Fast PDF text extraction, CAD geometry probing, and page rendering run on `pypdfium2` (`Apache-2.0 / BSD-3-Clause`, `pdfium_fast`). `backend/tests/test_license_compliance_gate.py` and `Assert-ZeroCopyleftPackages` in `scripts/build_windows_installer.ps1` enforce zero AGPL/GPL packages (with unmodified `pystray` LGPL-3.0 allowlisted and attributed alongside PDFium `BUILD_LICENSES` in `installer/THIRD_PARTY_NOTICES.txt`).
 
-Before publishing `SecondBrain-Setup-x64.exe`:
+Before promoting `SecondBrain-Setup-x64.exe` to the private friends-only pilot:
 - [x] Replace `pymupdf` / `pymupdf4llm` with `pypdfium2` (`Apache-2.0 / BSD-3-Clause`) across extraction, CAD probing, installer staging, EULA, and notices, guarded by `test_license_compliance_gate.py` and `Assert-ZeroCopyleftPackages`.
-- [ ] Generate production Ed25519 keypair via `license-server/scripts/generate-keypair.mjs`, deploy Cloudflare secrets (`ED25519_PRIVATE_KEY_B64`, `ADMIN_API_KEY`, webhook secrets, `OUTBOX_ENCRYPTION_KEY_B64`), configure `SEPAY_ACCOUNT_NUMBER` and `SEPAY_BANK_BIN`, and embed the matching public key in `DEFAULT_LICENSE_PUBLIC_KEY_B64`.
-- [ ] Run `cd license-server; npm.cmd test; npm.cmd run typecheck` cleanly.
-- [ ] Run `cd backend; uv run pytest --noconftest` cleanly (including `test_installer_bytecode_staging.py` and `test_api_license_guard.py`).
-- [ ] Run `cd frontend; node --test tests/api-error-and-sse.test.mts; npm.cmd run build` cleanly.
-- [x] Run `scripts/build_windows_installer.ps1` and verify `SecondBrain-Setup-x64.exe` presents `installer/EULA.txt`, preserves `license.bin` across upgrades, and cleanly compiles sourceless `.pyc` modules. Re-run the script for the current release candidate; it prints the artifact size and SHA-256 without storing mutable release metadata in evergreen docs.
+- [x] Administrator generated/rotated the production Ed25519 key in approved custody, recorded the public-key fingerprint out of band, embedded only the matching public key, and provisioned only the manual-mode Worker secrets (`ED25519_PRIVATE_KEY_B64`, `ADMIN_API_KEY`). No private key or token entered Git.
+- [x] Confirmed `LICENSE_ISSUANCE_MODE=manual` in the deployed staging and production Worker environments at the approved `workers.dev` hostnames; checkout, Polar/SePay webhooks, and email delivery returned the disabled-scope response.
+- [x] Issued a `perpetual` test key with the existing two-seat limit through the authenticated admin API with `send_email=false`, delivered it only through controlled custody, and verified activation, renewal, deactivation, Read-Only behavior, and revocation.
+- [x] Ran `cd license-server; npm.cmd test; npm.cmd run typecheck` cleanly.
+- [x] Ran the focused backend licensing, API guard, installer bytecode, and copyleft-compliance checks cleanly.
+- [x] Ran `cd frontend; node --test tests/api-error-and-sse.test.mts; npm.cmd run build` cleanly.
+- [x] Ran `scripts/build_windows_installer.ps1` from a clean staging directory and verified `SecondBrain-Setup-x64.exe` presents `installer/EULA.txt`, configures the packaged `certifi` CA path, preserves `license.bin` across upgrades, removes the complete `{app}` payload on normal uninstall, and cleanly compiles sourceless `.pyc` modules.
+- [x] On a clean Windows x64 machine, installed the unsigned artifact from the approved `workers.dev`-paired build, activated a manually issued perpetual key, verified active and Read-Only/deactivation behavior, uninstalled without purge while confirming data/license retention and complete application-payload removal, reinstalled, then ran `/PURGE=1` and confirmed complete removal. The final artifact SHA-256 and approved public-key fingerprint are recorded in the restricted password-manager release record, outside the repository.
+
+Automated payment and public-sale readiness remain explicitly out of scope for this private pilot. The future automated mode retains separate payment, outbox, and public distribution acceptance gates.

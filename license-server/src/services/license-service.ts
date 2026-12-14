@@ -22,6 +22,7 @@ import type {
   SignedLeaseStatus,
 } from "../types.ts";
 import { drainEmailOutbox, prepareOutboxInsertStatement } from "./email-service.ts";
+import { isManualIssuanceOnly } from "./production-config.ts";
 
 const TRIAL_DURATION_MS = 14 * 24 * 60 * 60 * 1000;
 const DEFAULT_LEASE_TTL_SECONDS = 86400;
@@ -765,6 +766,10 @@ export async function issueLicenseWithOutbox(
   const keyHash = await sha256Hex(normalizeLicenseKey(rawKey));
   const maskedKey = maskLicenseKey(rawKey);
   const maxDevices = params.maxDevices ?? (params.plan === "trial" ? 1 : 2);
+
+  if (isManualIssuanceOnly(env) && params.sendEmail) {
+    throw new Error("Manual issuance mode requires administrator-controlled key delivery");
+  }
 
   let expiresAt: string | null = params.expiresAtIso ?? null;
   if (expiresAt === null && params.plan !== "perpetual") {

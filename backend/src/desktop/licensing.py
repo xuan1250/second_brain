@@ -38,7 +38,7 @@ from src.desktop.config import (
 logger = logging.getLogger(__name__)
 
 # Replace via SECOND_BRAIN_LICENSE_PUBLIC_KEY or release-time build configuration before distribution.
-DEFAULT_LICENSE_PUBLIC_KEY_B64 = "NsC_lRRhleTKI75k3Fpui0AHdTlc_bl0bsS0DWu0PfY"
+DEFAULT_LICENSE_PUBLIC_KEY_B64 = "b8YtaQqMZJUP6UUd_7mNHxyzNPdAf1W0DOeqXrwXVLE"
 _DEVICE_HMAC_KEY = b"second-brain-device-v1"
 _CLOCK_ROLLBACK_GRACE = timedelta(minutes=5)
 _SERVER_CLOCK_ALIGN_TOLERANCE = timedelta(minutes=10)
@@ -577,7 +577,10 @@ class LicenseStorage:
             )
             current_gen = current.generation if current is not None else 0
             if expected_generation is not None:
-                if err == "corrupt_storage" or current_gen != expected_generation:
+                can_replace_generation_zero = (
+                    expected_generation == 0 and current is None and err in ("missing", "corrupt_storage")
+                )
+                if not can_replace_generation_zero and (err == "corrupt_storage" or current_gen != expected_generation):
                     return False, current
 
             last_seen = record.last_seen_utc
@@ -872,6 +875,11 @@ class DesktopLicenseService:
             }
 
         dev_hash = self._device_hash_fn()
+        current_record, _, _ = self.storage.read_record(
+            expected_device_hash=dev_hash,
+            public_key_b64=self.public_key_b64,
+        )
+        captured_generation = current_record.generation if current_record is not None else 0
         try:
             resp = self.client.activate(license_key=cleaned_key, device_hash=dev_hash)
         except LicenseClientError as exc:
@@ -910,16 +918,22 @@ class DesktopLicenseService:
             activation_token=token,
             envelope=envelope,
             last_seen_utc=(server_issued if clock_aligned and server_issued is not None else now).isoformat(),
-            generation=1,
+            generation=captured_generation + 1,
         )
-        _, persisted = self.storage.write_record_cas(
+        written, persisted = self.storage.write_record_cas(
             record,
-            expected_generation=None,
+            expected_generation=captured_generation,
             allow_clock_reset=clock_aligned,
             expected_device_hash=dev_hash,
             public_key_b64=self.public_key_b64,
         )
-        assert persisted is not None
+        if not written or persisted is None:
+            latest_ent = self.evaluate_local(now_utc=now)
+            return {
+                "ok": latest_ent.state == "active",
+                "stale_activation_discarded": True,
+                "license": self.format_summary(latest_ent),
+            }
         ent = evaluate_local_entitlement(
             persisted,
             payload=payload,
@@ -938,6 +952,7 @@ class DesktopLicenseService:
             expected_device_hash=dev_hash,
             public_key_b64=self.public_key_b64,
         )
+        captured_generation = existing.generation if existing is not None else 0
         existing_token = existing.activation_token if existing else None
 
         try:
@@ -983,16 +998,22 @@ class DesktopLicenseService:
             activation_token=token,
             envelope=envelope,
             last_seen_utc=(server_issued if clock_aligned and server_issued is not None else now).isoformat(),
-            generation=1,
+            generation=captured_generation + 1,
         )
-        _, persisted = self.storage.write_record_cas(
+        written, persisted = self.storage.write_record_cas(
             record,
-            expected_generation=None,
+            expected_generation=captured_generation,
             allow_clock_reset=clock_aligned,
             expected_device_hash=dev_hash,
             public_key_b64=self.public_key_b64,
         )
-        assert persisted is not None
+        if not written or persisted is None:
+            latest_ent = self.evaluate_local(now_utc=now)
+            return {
+                "ok": latest_ent.state == "active",
+                "stale_trial_discarded": True,
+                "license": self.format_summary(latest_ent),
+            }
         ent = evaluate_local_entitlement(
             persisted,
             payload=payload,
@@ -1234,13 +1255,21 @@ class DesktopLicenseService:
             last_seen_utc=now.isoformat(),
             generation=record.generation + 1,
         )
-        _, persisted = self.storage.write_record_cas(
+        written, persisted = self.storage.write_record_cas(
             next_record,
-            expected_generation=None,
+            expected_generation=record.generation,
             expected_device_hash=dev_hash,
             public_key_b64=self.public_key_b64,
         )
-        assert persisted is not None
+        if not written or persisted is None:
+            latest_ent = self.evaluate_local(now_utc=now)
+            return {
+                "ok": False,
+                "stale_deactivation_discarded": True,
+                "error_code": "stale_license_update",
+                "message": "A newer local license change won this deactivation race; no seat release was claimed.",
+                "license": self.format_summary(latest_ent),
+            }
         ent = evaluate_local_entitlement(
             persisted,
             payload=deact_payload,
