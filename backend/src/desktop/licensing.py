@@ -810,13 +810,12 @@ class DesktopLicenseService:
         return self._client
 
     def _purchase_url(self) -> str:
+        """Return a checkout URL only when automated issuance is explicitly enabled."""
+        issuance_mode = (os.environ.get("SECOND_BRAIN_LICENSE_ISSUANCE_MODE") or "manual").strip().lower()
+        if issuance_mode != "automated":
+            return ""
         env_purchase = (os.environ.get("SECOND_BRAIN_PURCHASE_URL") or "").strip()
-        if env_purchase:
-            return env_purchase
-        base = resolve_license_server_url(self.paths, self.config)
-        if base and base != DEFAULT_LICENSE_SERVER_URL:
-            return f"{base}/checkout"
-        return DEFAULT_PURCHASE_URL
+        return env_purchase or DEFAULT_PURCHASE_URL
 
     def format_summary(self, entitlement: EntitlementResult) -> dict[str, Any]:
         p = entitlement.payload

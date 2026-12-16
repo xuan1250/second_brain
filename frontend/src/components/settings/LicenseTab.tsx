@@ -292,15 +292,17 @@ export const LicenseTab: React.FC = () => {
               <span>Refresh Status</span>
             </button>
 
-            <a
-              href={license.purchase_url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-[11px] font-semibold text-white transition"
-            >
-              <span>Buy / Renew</span>
-              <ExternalLink className="h-3 w-3" />
-            </a>
+            {license.purchase_url && (
+              <a
+                href={license.purchase_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-[11px] font-semibold text-white transition"
+              >
+                <span>Buy / Renew</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
           </div>
         </div>
 

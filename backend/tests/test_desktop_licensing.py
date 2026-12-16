@@ -31,6 +31,7 @@ from src.desktop import (
     verify_signed_lease,
 )
 from src.desktop.compute_runtime import _BASE_SYNCED_MARKER, compute_base_sync_token
+from src.desktop.config import DEFAULT_LICENSE_SERVER_URL
 from src.desktop.licensing import (
     LicenseClientError,
     SignedLeaseEnvelope,
@@ -196,6 +197,33 @@ def test_ed25519_forged_signature_device_mismatch_and_corrupt_storage(tmp_path: 
     assert summary["state"] == "read_only"
     assert summary["reason"] == "corrupt_storage"
     assert summary["can_write"] is False
+
+
+def test_manual_pilot_does_not_advertise_checkout_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    paths = _make_paths(tmp_path)
+    monkeypatch.delenv("SECOND_BRAIN_PURCHASE_URL", raising=False)
+    svc = DesktopLicenseService(paths=paths, config=DesktopConfig(license_server_url=DEFAULT_LICENSE_SERVER_URL))
+
+    assert svc._purchase_url() == ""
+    assert svc.get_status_summary()["purchase_url"] == ""
+
+
+def test_purchase_override_does_not_bypass_manual_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    paths = _make_paths(tmp_path)
+    monkeypatch.setenv("SECOND_BRAIN_LICENSE_ISSUANCE_MODE", "manual")
+    monkeypatch.setenv("SECOND_BRAIN_PURCHASE_URL", "https://checkout.example.test")
+    svc = DesktopLicenseService(paths=paths)
+
+    assert svc._purchase_url() == ""
+
+
+def test_explicit_checkout_override_remains_available_for_automated_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    paths = _make_paths(tmp_path)
+    monkeypatch.setenv("SECOND_BRAIN_LICENSE_ISSUANCE_MODE", "automated")
+    monkeypatch.setenv("SECOND_BRAIN_PURCHASE_URL", "https://checkout.example.test")
+    svc = DesktopLicenseService(paths=paths)
+
+    assert svc._purchase_url() == "https://checkout.example.test"
 
 
 def test_clock_rollback_offline_grace_lease_expiry_and_server_time_recovery(tmp_path: Path):

@@ -105,7 +105,7 @@ export const LicenseStatusBanner: React.FC = () => {
           <span>Activate / Renew License</span>
         </button>
 
-        {isReadOnly && (
+        {isReadOnly && license.purchase_url && (
           <a
             href={license.purchase_url}
             target="_blank"

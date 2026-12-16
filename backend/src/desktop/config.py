@@ -17,7 +17,9 @@ from src.desktop.io_utils import atomic_write_json
 logger = logging.getLogger(__name__)
 
 DEFAULT_LICENSE_SERVER_URL = "https://second-brain-license-server.minhxuan-do-9999.workers.dev"
-DEFAULT_PURCHASE_URL = "https://second-brain-license-server.minhxuan-do-9999.workers.dev/checkout"
+# Manual pilot builds do not advertise checkout. Automated deployments must opt in via
+# SECOND_BRAIN_PURCHASE_URL after the payment scope is explicitly enabled.
+DEFAULT_PURCHASE_URL = ""
 
 
 def _venv_python_relpath() -> Path:
