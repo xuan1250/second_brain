@@ -82,7 +82,7 @@ Settings are loaded by [`src/config.py`](../backend/src/config.py) (`load_settin
 | `LLM_PROVIDER`, `LLM_MODEL_NAME`, `LLM_BASE_URL` | Override `llm.provider`, `llm.model_name`, `llm.base_url` |
 | `SECOND_BRAIN_DESKTOP_HOME`, `SECOND_BRAIN_APP_DIR` | Windows desktop mode: per-user data root (default `%LOCALAPPDATA%\SecondBrain`) and install root; set for the backend child by `SidecarSupervisor` so API routes and `.env` fallback resolve the same paths |
 | `SECOND_BRAIN_DESKTOP_TOKEN` | Per-launch loopback auth token enforcing `sb_desktop_session` / `X-Desktop-Token` on `/api/*` in desktop mode (unset in Docker/pytest) |
-| `SECOND_BRAIN_LICENSE_ENFORCED`, `SECOND_BRAIN_LICENSE_PUBLIC_KEY`, `SECOND_BRAIN_LICENSE_SERVER_URL`, `SECOND_BRAIN_PURCHASE_URL` | Desktop Ed25519 licensing enforcement toggle, public key override, license API URL, and checkout link (unset/unrestricted in Docker) |
+| `SECOND_BRAIN_LICENSE_ENFORCED`, `SECOND_BRAIN_LICENSE_PUBLIC_KEY`, `SECOND_BRAIN_LICENSE_SERVER_URL`, `SECOND_BRAIN_LICENSE_ISSUANCE_MODE`, `SECOND_BRAIN_PURCHASE_URL` | Desktop Ed25519 licensing enforcement toggle, public key override, license API URL, issuance mode (`manual` by default), and optional checkout link; the purchase URL is ignored unless issuance mode is explicitly `automated` (unset/unrestricted in Docker) |
 | `CONFIG_PATH` | Alternate `config.yaml` location |
 | `QDRANT_URL` | Qdrant endpoint; `:memory:` runs an in-process instance |
 | `DATA_DIR`, `DB_DIR`, `FRONTEND_DIST_DIR` | Override `storage.*` paths |
